@@ -7033,9 +7033,9 @@ def render_system_settings(is_admin=True):
 
         st.divider()
 
-        # Section A0: Quick Add Auditor Account (Admin & Central HQ Accounts only — No Staff_Master Leave/Tour Balances)
+        # Section A0: Quick Add & Manage Auditor Accounts (Admin & Central HQ Accounts only — No Staff_Master Leave/Tour Balances)
         if is_admin or is_central_viewer:
-            with st.expander("🕵️ Add Auditor Account (Read-Only Oversight — No Leave/Tour Balance)", expanded=False):
+            with st.expander("🕵️ Add & Manage Auditor Accounts (Read-Only Oversight — No Leave/Tour Balance)", expanded=False):
                 st.caption(
                     "For **Admin** & **Central Account (HQ)**: Register an Auditor using their authorized Gmail address and a 4-digit PIN. "
                     "Auditors **do not** have leave or tour balances and are never added to `Staff_Master`."
@@ -7076,6 +7076,36 @@ def render_system_settings(is_admin=True):
                                 _invalidate_sheet_cache("Users")
                                 st.success(f"✅ Created Auditor account for **{aud_name.strip()}** (`{aud_email.strip().lower()}`) with zero leave/tour balance!")
                                 st.rerun()
+
+                st.divider()
+                st.markdown("##### 🕵️ Active Auditor Accounts (1-Click Revoke / Delete)")
+                auditors_df = (
+                    users_df[users_df["Role"].astype(str).str.strip() == "Auditor"]
+                    if (users_df is not None and not users_df.empty and "Role" in users_df.columns)
+                    else pd.DataFrame()
+                )
+                if auditors_df.empty:
+                    st.info("No active Auditor accounts registered at the moment.")
+                else:
+                    for _, aud_r in auditors_df.iterrows():
+                        a_nm = str(aud_r.get("Name", "")).strip()
+                        a_em = str(aud_r.get("Email", "")).strip()
+                        a_pt = str(aud_r.get("Post", "Auditor")).strip()
+                        c_al1, c_al2 = st.columns([4.2, 1.3])
+                        with c_al1:
+                            st.write(f"🕵️ **{a_nm}** ({a_pt}) — `{a_em or 'No Gmail linked'}`")
+                        with c_al2:
+                            if st.button("🗑️ Delete Auditor", key=f"btn_quick_del_aud_{a_nm}", use_container_width=True):
+                                with st.spinner(f"Removing Auditor account '{a_nm}'..."):
+                                    u_after_aud = users_df[users_df["Name"].astype(str).str.strip() != a_nm]
+                                    _gsheets_retry(conn.update, worksheet="Users", data=u_after_aud)
+                                    if staff_df is not None and not staff_df.empty:
+                                        sm_after_aud = staff_df[staff_df["Name"].astype(str).str.strip() != a_nm]
+                                        if len(sm_after_aud) < len(staff_df):
+                                            _gsheets_retry(conn.update, worksheet="Staff_Master", data=sm_after_aud)
+                                    _invalidate_sheet_cache("Users", "Staff_Master")
+                                    st.success(f"🗑️ Deleted Auditor account '{a_nm}' and revoked access!")
+                                    st.rerun()
 
         # Section A: Add New Staff (Complete Onboarding with Full Leave & Service Ledger)
         with st.expander("➕ Add New Staff Member & Initial Leave Ledger", expanded=False):
