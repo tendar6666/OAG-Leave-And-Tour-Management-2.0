@@ -5355,11 +5355,10 @@ def employee_dashboard(hide_title=False):
                         col1, col2 = st.columns([5, 1])
                         col1.write(
                             f"**{row['LeaveType']}** for {row['TotalDays']} days ({row['StartDate']} to {row['EndDate']}) - Status: {row['Status']}")
-                        if row['Status'] == "Approved":
-                            if col2.button("📄 Preview PDF", key=f"prev_emp_{row['ID']}", disabled=is_submit_busy):
-                                pdf_bytes = generate_leave_pdf(row)
-                                open_pdf_dialog(
-                                    pdf_bytes, f"{row['Name']}_{row['StartDate']}_Leave.pdf")
+                        if col2.button("📄 View PDF", key=f"prev_emp_{row['ID']}", disabled=is_submit_busy):
+                            pdf_bytes = generate_leave_pdf(row)
+                            open_pdf_dialog(
+                                pdf_bytes, f"{row['Name']}_{row['StartDate']}_Leave.pdf")
             else:
                 st.info("You have no past leave requests.")
         else:
@@ -6378,13 +6377,13 @@ def render_fy_rollover_simulator(scoped_staff_df, is_admin=True, key_prefix="sys
                         st.rerun()
 
 
-def render_master_balance_table():
+def render_master_balance_table(key_prefix="mbt"):
     st.subheader("Master Balance Table")
     staff_df = load_staff_master()
-    allowed_branches = get_active_visible_branches()
+    allowed_branches = render_branch_filter_checkboxes(key_prefix=key_prefix)
     branch_map = get_user_branch_map()
     if allowed_branches:
-        st.caption(f"🔎 Showing staff for branch(es): **{', '.join(allowed_branches)}**")
+        st.caption(f"🔎 Showing staff for branch(es): **{format_branch_scope(allowed_branches)}**")
     scoped_staff_df = filter_df_by_branches(staff_df, allowed_branches, branch_map, name_col="Name")
     if scoped_staff_df is not None and not scoped_staff_df.empty:
         df_req = load_leave_requests()
@@ -8570,7 +8569,7 @@ def branch_manager_dashboard():
         bm_scoped_leaves = bm_fy_records["leaves"]
         bm_scoped_tours = bm_fy_records["tours"]
 
-        with st.expander("📅 View Organization Calendar", expanded=False):
+        with st.expander("📅 View Organization Calendar", expanded=True):
             render_organization_calendar(
                 fy_year_override=bm_fy_yr,
                 leaves_override=bm_scoped_leaves,
@@ -8603,10 +8602,9 @@ def branch_manager_dashboard():
                         oc1, oc2 = st.columns([5, 1])
                         ov_br = bm_org_bmap.get(str(ov_row["Name"]).strip(), "HQ")
                         oc1.write(f"**{ov_row['Name']}** ({ov_br}) - {ov_row['LeaveType']} ({ov_row['StartDate']} to {ov_row['EndDate']}) - {ov_row['Status']}")
-                        if ov_row["Status"] == "Approved":
-                            if oc2.button("📄 Preview PDF", key=f"prev_bm_org_{ov_row['ID']}"):
-                                pdf_b_ov = generate_leave_pdf(ov_row)
-                                open_pdf_dialog(pdf_b_ov, f"{ov_row['Name']}_{ov_row['StartDate']}_Leave.pdf")
+                        if oc2.button("📄 View PDF", key=f"prev_bm_org_{ov_row['ID']}"):
+                            pdf_b_ov = generate_leave_pdf(ov_row)
+                            open_pdf_dialog(pdf_b_ov, f"{ov_row['Name']}_{ov_row['StartDate']}_Leave.pdf")
                     st.divider()
                     bp1, bp2, bp3 = st.columns([1, 2, 1])
                     with bp1:
@@ -9111,7 +9109,7 @@ def admin_dashboard():
         adm_scoped_leaves = adm_fy_records["leaves"]
         adm_scoped_tours = adm_fy_records["tours"]
 
-        with st.expander("📅 View Organization Calendar", expanded=False):
+        with st.expander("📅 View Organization Calendar", expanded=True):
             render_organization_calendar(
                 fy_year_override=adm_fy_yr,
                 leaves_override=adm_scoped_leaves,
@@ -9122,7 +9120,7 @@ def admin_dashboard():
         branch_map_adm = get_user_branch_map()
 
         with st.expander("📊 Master Balance Table", expanded=False):
-            render_master_balance_table()
+            render_master_balance_table(key_prefix="adm_mbt")
         st.divider()
         staff_df = load_staff_master()
         st.subheader("Pending Approvals", anchor="pending-approvals")
@@ -9515,18 +9513,17 @@ def coadmin_dashboard():
     render_active_leaves_banner()
     st.title("Co-Admin Dashboard")
 
-    coadmin_tab_options = ["🍃 Leaves to Support", "✈️ Tours to Support", "📅 Calendar & Availability", "My Leave Profile"]
+    coadmin_tab_options = ["🍃 Leaves to Support", "✈️ Tours to Support", "My Leave Profile"]
     if "coadmin_tabs" not in st.session_state or st.session_state.coadmin_tabs not in coadmin_tab_options:
         st.session_state.coadmin_tabs = "🍃 Leaves to Support"
 
-    tab_lv_sup, tab_tr_sup, tab_cal, tab_profile = st.tabs(
+    tab_lv_sup, tab_tr_sup, tab_profile = st.tabs(
         coadmin_tab_options,
         key="coadmin_tabs",
         on_change="rerun"
     )
 
     with tab_lv_sup:
-        st.subheader("Leaves to Support", anchor="leaves-to-support")
         df_requests = load_leave_requests()
         tours_df_co_raw = load_tour_sanctions()
         co_fy_sel = render_fy_scope_selector(
@@ -9540,6 +9537,74 @@ def coadmin_dashboard():
         co_fy_records = load_fy_records(co_fy_yr, leave_df_active=df_requests, tour_df_active=tours_df_co_raw)
         co_scoped_leaves = co_fy_records["leaves"]
         co_scoped_tours = co_fy_records["tours"]
+
+        with st.expander("📅 View Organization Calendar", expanded=True):
+            render_organization_calendar(
+                fy_year_override=co_fy_yr,
+                leaves_override=co_scoped_leaves,
+                tours_override=co_scoped_tours,
+            )
+
+        branch_map_co = get_user_branch_map()
+
+        with st.expander("🌐 Office Availability Overview", expanded=False):
+            allowed_branches_co = render_branch_filter_checkboxes(key_prefix="co_org_avail")
+            if allowed_branches_co:
+                st.caption(f"🔎 Showing branches: **{format_branch_scope(allowed_branches_co)}**")
+            df_requests_co = co_scoped_leaves
+            if df_requests_co is not None and not df_requests_co.empty:
+                overview = filter_df_by_branches(
+                    df_requests_co[df_requests_co["Status"].isin(["Pending", "Approved"])],
+                    allowed_branches_co,
+                    branch_map_co,
+                    name_col="Name"
+                )
+                if not overview.empty:
+                    if "page_coadmin" not in st.session_state:
+                        st.session_state.page_coadmin = 0
+
+                    items_per_page = 10
+                    total_items = len(overview)
+                    total_pages = max(1, (total_items - 1) // items_per_page + 1)
+
+                    if st.session_state.page_coadmin >= total_pages:
+                        st.session_state.page_coadmin = total_pages - 1
+
+                    start_idx = st.session_state.page_coadmin * items_per_page
+                    end_idx = start_idx + items_per_page
+                    current_page_df = overview.iloc[start_idx:end_idx]
+
+                    for idx, row in current_page_df.iterrows():
+                        col1, col2 = st.columns([5, 1])
+                        col1.write(f"**{row['Name']}** - {row['LeaveType']} ({row['StartDate']} to {row['EndDate']}) - {row['Status']}")
+                        if col2.button("📄 View PDF", key=f"prev_co_{row['ID']}"):
+                            pdf_bytes = generate_leave_pdf(row)
+                            open_pdf_dialog(pdf_bytes, f"{row['Name']}_{row['StartDate']}_Leave.pdf")
+
+                    st.divider()
+                    p_col1, p_col2, p_col3 = st.columns([1, 2, 1])
+                    with p_col1:
+                        if st.session_state.page_coadmin > 0:
+                            if st.button("⬅️ Previous", key="prev_coadmin_btn"):
+                                st.session_state.page_coadmin -= 1
+                                st.rerun()
+                    with p_col2:
+                        st.markdown(f"<div style='text-align: center'>Page {st.session_state.page_coadmin + 1} of {total_pages}</div>", unsafe_allow_html=True)
+                    with p_col3:
+                        if st.session_state.page_coadmin < total_pages - 1:
+                            if st.button("Next ➡️", key="next_coadmin_btn"):
+                                st.session_state.page_coadmin += 1
+                                st.rerun()
+                else:
+                    st.info("No data available.")
+            else:
+                st.info("No data available.")
+
+        with st.expander("📊 Master Balance Table", expanded=False):
+            render_master_balance_table(key_prefix="co_mbt")
+
+        st.divider()
+        st.subheader("Leaves to Support", anchor="leaves-to-support")
 
         if "CoAdminAcknowledged" not in df_requests.columns:
             df_requests["CoAdminAcknowledged"] = ""
@@ -9569,7 +9634,12 @@ def coadmin_dashboard():
                         if "Other" in str(row['LeaveType']) or row.get("EffectsServiceYear") == "Yes":
                             st.warning(
                                 f"🚨 **ATTENTION:** This is an '{row['LeaveType']}' leave. The employee has checked 'EffectsServiceYear = {row.get('EffectsServiceYear')}'. Please double-check if this type of leave (e.g. Education Leave) should delay their service year before approving!")
-                        if st.button("Support Request", type="primary", key=f"ack_{row['ID']}", disabled=not is_co_lv_act):
+                        c_co_pdf, c_co_sup = st.columns(2)
+                        if c_co_pdf.button("📄 View PDF", key=f"prev_pend_co_{row['ID']}", use_container_width=True):
+                            pdf_bytes = generate_leave_pdf(row)
+                            if pdf_bytes:
+                                open_pdf_dialog(pdf_bytes, f"{row['Name']}_{row['StartDate']}_Leave_Application.pdf")
+                        if c_co_sup.button("Support Request", type="primary", key=f"ack_{row['ID']}", use_container_width=True, disabled=not is_co_lv_act):
                             with st.spinner('Processing... Please wait and do not click again.'):
                                 act_m = df_requests[df_requests["ID"].map(_normalize_record_id) == _normalize_record_id(row["ID"])].index
                                 if not act_m.empty:
@@ -9706,74 +9776,6 @@ def coadmin_dashboard():
         else:
             st.info("No tour applications found.")
 
-    with tab_cal:
-        with st.expander("📅 Organizational Calendar", expanded=False):
-            render_organization_calendar(
-                fy_year_override=co_fy_yr,
-                leaves_override=co_scoped_leaves,
-                tours_override=co_scoped_tours,
-            )
-
-        allowed_branches_co = get_active_visible_branches()
-        branch_map_co = get_user_branch_map()
-        
-        st.subheader("Office Availability Overview")
-        if allowed_branches_co:
-            st.caption(f"🔎 Showing branches: **{format_branch_scope(allowed_branches_co)}**")
-        df_requests_co = co_scoped_leaves
-        if df_requests_co is not None and not df_requests_co.empty:
-            overview = filter_df_by_branches(
-                df_requests_co[df_requests_co["Status"].isin(["Pending", "Approved"])],
-                allowed_branches_co,
-                branch_map_co,
-                name_col="Name"
-            )
-            if not overview.empty:
-                if "page_coadmin" not in st.session_state:
-                    st.session_state.page_coadmin = 0
-                    
-                items_per_page = 10
-                total_items = len(overview)
-                total_pages = max(1, (total_items - 1) // items_per_page + 1)
-                
-                if st.session_state.page_coadmin >= total_pages:
-                    st.session_state.page_coadmin = total_pages - 1
-                    
-                start_idx = st.session_state.page_coadmin * items_per_page
-                end_idx = start_idx + items_per_page
-                current_page_df = overview.iloc[start_idx:end_idx]
-                
-                for idx, row in current_page_df.iterrows():
-                    col1, col2 = st.columns([5, 1])
-                    col1.write(f"**{row['Name']}** - {row['LeaveType']} ({row['StartDate']} to {row['EndDate']}) - {row['Status']}")
-                    if row['Status'] == "Approved":
-                        if col2.button("📄 Preview PDF", key=f"prev_co_{row['ID']}"):
-                            pdf_bytes = generate_leave_pdf(row)
-                            open_pdf_dialog(pdf_bytes, f"{row['Name']}_{row['StartDate']}_Leave.pdf")
-                
-                st.divider()
-                p_col1, p_col2, p_col3 = st.columns([1, 2, 1])
-                with p_col1:
-                    if st.session_state.page_coadmin > 0:
-                        if st.button("⬅️ Previous", key="prev_coadmin_btn"):
-                            st.session_state.page_coadmin -= 1
-                            st.rerun()
-                with p_col2:
-                    st.markdown(f"<div style='text-align: center'>Page {st.session_state.page_coadmin + 1} of {total_pages}</div>", unsafe_allow_html=True)
-                with p_col3:
-                    if st.session_state.page_coadmin < total_pages - 1:
-                        if st.button("Next ➡️", key="next_coadmin_btn"):
-                            st.session_state.page_coadmin += 1
-                            st.rerun()
-            else:
-                st.info("No data available.")
-        else:
-            st.info("No data available.")
-
-        st.divider()
-        with st.expander("📊 Master Balance Table", expanded=False):
-            render_master_balance_table()
-
     with tab_profile:
         st.subheader("My Leave Profile")
         employee_dashboard(hide_title=True)
@@ -9821,14 +9823,14 @@ def accounts_dashboard():
         acct_fy_leaves = acct_fy_records["leaves"]
         acct_fy_tours = acct_fy_records["tours"]
 
-        with st.expander("📅 View Organization Calendar", expanded=False):
+        with st.expander("📅 View Organization Calendar", expanded=True):
             render_organization_calendar(
                 fy_year_override=acct_fy_yr,
                 leaves_override=acct_fy_leaves,
                 tours_override=acct_fy_tours,
             )
         with st.expander("📊 Master Balance Table", expanded=False):
-            render_master_balance_table()
+            render_master_balance_table(key_prefix="acct_mbt")
         st.divider()
         
         allowed_branches_acct = get_active_visible_branches()
