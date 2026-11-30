@@ -4579,17 +4579,18 @@ def login_screen():
 
     oauth_active = is_google_oauth_configured()
     verified_email = None
+    ignore_rem_cookie = bool(st.session_state.get("_ignore_remembered_cookies", False))
 
     # --- TIER 1: GOOGLE / GMAIL PERIMETER CHECK ---
     # 1. Check if this browser already has a remembered verified device cookie
-    remembered_email = cookie_manager.get("cta_verified_gmail")
-    if not st.session_state.get("perimeter_verified_email") and remembered_email:
+    remembered_email = None if ignore_rem_cookie else cookie_manager.get("cta_verified_gmail")
+    if not st.session_state.get("perimeter_verified_email") and remembered_email and not ignore_rem_cookie:
         matched_rem = users_df[users_df["Email"].str.strip().str.lower() == str(remembered_email).strip().lower()]
         if not matched_rem.empty:
             st.session_state["perimeter_verified_email"] = str(remembered_email).strip().lower()
 
     # 2. Check if user authenticated via native Google OAuth
-    if oauth_active and getattr(st.user, "is_logged_in", False):
+    if oauth_active and getattr(st.user, "is_logged_in", False) and not ignore_rem_cookie:
         oauth_email = str(st.user.email).strip().lower()
         st.session_state["perimeter_verified_email"] = oauth_email
         if str(remembered_email or "").strip().lower() != oauth_email:
@@ -4616,6 +4617,7 @@ def login_screen():
             if oauth_active:
                 st.info("👋 Welcome! Please authenticate with your authorized Google account to enter.")
                 if st.button("🔴 Sign in with Google", type="primary", use_container_width=True):
+                    st.session_state.pop("_ignore_remembered_cookies", None)
                     st.login()
                 st.caption("🛡️ Once signed in, this browser will automatically remember your device.")
 
@@ -4629,6 +4631,7 @@ def login_screen():
                             if matched.empty:
                                 st.error(f"⛔ ACCESS DENIED: '{inp}' is not on the authorized OAG staff roster.")
                             else:
+                                st.session_state.pop("_ignore_remembered_cookies", None)
                                 st.session_state["perimeter_verified_email"] = inp
                                 if alt_rem:
                                     st.session_state["pending_gmail_cookie"] = inp
@@ -4650,6 +4653,7 @@ def login_screen():
                             if matched.empty:
                                 st.error(f"⛔ ACCESS DENIED: Account '{input_email}' is not on the authorized OAG staff roster. Outsiders are strictly blocked.")
                             else:
+                                st.session_state.pop("_ignore_remembered_cookies", None)
                                 st.session_state["perimeter_verified_email"] = input_email
                                 if remember_device:
                                     st.session_state["pending_gmail_cookie"] = input_email
@@ -4667,11 +4671,20 @@ def login_screen():
             st.info("If you are an active staff member, please contact the System Administrator to register your official Gmail address.")
             if oauth_active:
                 if st.button("🚪 Sign out of Google Account", type="primary"):
-                    st.logout()
+                    st.session_state["_ignore_remembered_cookies"] = True
+                    st.session_state.pending_cookie_delete = True
+                    st.session_state.pending_full_signout = True
+                    st.session_state.pop("perimeter_verified_email", None)
+                    if getattr(st.user, "is_logged_in", False):
+                        st.logout()
+                    else:
+                        st.rerun()
             else:
                 if st.button("🔄 Try another Gmail address", type="secondary"):
-                    if "perimeter_verified_email" in st.session_state:
-                        del st.session_state["perimeter_verified_email"]
+                    st.session_state["_ignore_remembered_cookies"] = True
+                    st.session_state.pending_cookie_delete = True
+                    st.session_state.pending_full_signout = True
+                    st.session_state.pop("perimeter_verified_email", None)
                     st.rerun()
         return
 
@@ -4711,6 +4724,8 @@ def login_screen():
                 if fails >= 5:
                     st.error("🔒 Account locked due to 5 failed passcode attempts. Please contact Administrator to verify identity.")
                 elif str(entered_pin).strip() == stored_pin:
+                    st.session_state.pop("_ignore_remembered_cookies", None)
+                    st.session_state.pop("_ignore_auth_token_cookie", None)
                     st.session_state.logged_in = True
                     st.session_state.user_name = staff_name
                     st.session_state.user_role = staff_role
@@ -4729,11 +4744,20 @@ def login_screen():
         col_b1, col_b2 = st.columns([1, 1])
         with col_b1:
             if st.button("🚪 Switch Account / Use another Gmail", help="Forget this browser and sign in with a different Gmail"):
+                st.session_state["_ignore_remembered_cookies"] = True
                 st.session_state.pending_cookie_delete = True
                 st.session_state.pending_full_signout = True
-                if "perimeter_verified_email" in st.session_state:
-                    del st.session_state["perimeter_verified_email"]
-                if oauth_active:
+                st.session_state.pop("perimeter_verified_email", None)
+                st.session_state.pop("_is_owner_dev_session", None)
+                try:
+                    cookie_manager.delete("auth_token", key="del_auth_token_switch")
+                except Exception:
+                    pass
+                try:
+                    cookie_manager.delete("cta_verified_gmail", key="del_verified_gmail_switch")
+                except Exception:
+                    pass
+                if oauth_active and getattr(st.user, "is_logged_in", False):
                     st.logout()
                 else:
                     st.rerun()
@@ -12050,6 +12074,7 @@ def main_dashboard():
             _release_submission_freeze()
             st.session_state.pop("branch_filter_state", None)
             st.session_state.pop("_is_owner_dev_session", None)
+            st.session_state["_ignore_auth_token_cookie"] = True
             st.session_state.pending_cookie_delete = True
             st.session_state.logged_in = False
             st.rerun()
@@ -12058,16 +12083,17 @@ def main_dashboard():
             _release_submission_freeze()
             st.session_state.pop("branch_filter_state", None)
             st.session_state.pop("_is_owner_dev_session", None)
+            st.session_state["_ignore_remembered_cookies"] = True
+            st.session_state["_ignore_auth_token_cookie"] = True
             st.session_state.pending_cookie_delete = True
             st.session_state.pending_full_signout = True
             st.session_state.logged_in = False
             st.session_state.user_name = None
             st.session_state.user_role = None
             st.session_state.user_email = None
-            if "perimeter_verified_email" in st.session_state:
-                del st.session_state["perimeter_verified_email"]
+            st.session_state.pop("perimeter_verified_email", None)
             _invalidate_all_data_caches()
-            if is_google_oauth_configured():
+            if is_google_oauth_configured() and getattr(st.user, "is_logged_in", False):
                 st.logout()
             else:
                 st.rerun()
@@ -12096,7 +12122,7 @@ def main_dashboard():
 # --- MAIN APP FLOW ---
 
 def run_app():
-    if not st.session_state.logged_in:
+    if not st.session_state.logged_in and not st.session_state.get("_ignore_auth_token_cookie", False) and not st.session_state.get("_ignore_remembered_cookies", False):
         # Attempt auto-login via cookie
         auth_token = cookie_manager.get("auth_token")
         if auth_token and '|' in str(auth_token):
