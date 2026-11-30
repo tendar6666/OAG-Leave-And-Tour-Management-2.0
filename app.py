@@ -1,9 +1,11 @@
 # Force IPv4 network resolution to prevent Windows IPv6 SYN timeouts to Google APIs
 import socket
-_orig_getaddrinfo = socket.getaddrinfo
-def _ipv4_getaddrinfo(*args, **kwargs):
-    return [r for r in _orig_getaddrinfo(*args, **kwargs) if r[0] == socket.AF_INET]
-socket.getaddrinfo = _ipv4_getaddrinfo
+if not getattr(socket, "_cta_ipv4_patched", False):
+    _orig_getaddrinfo = socket.getaddrinfo
+    def _ipv4_getaddrinfo(*args, **kwargs):
+        return [r for r in _orig_getaddrinfo(*args, **kwargs) if r[0] == socket.AF_INET]
+    socket.getaddrinfo = _ipv4_getaddrinfo
+    socket._cta_ipv4_patched = True
 
 import streamlit as st
 from streamlit_gsheets import GSheetsConnection
