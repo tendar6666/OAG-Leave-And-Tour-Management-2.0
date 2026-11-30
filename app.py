@@ -4622,22 +4622,6 @@ def login_screen():
                     st.session_state.pop("_ignore_remembered_cookies", None)
                     st.login()
                 st.caption("🛡️ Once signed in, this browser will automatically remember your device.")
-
-                with st.expander("🔑 Alternative: Verify via registered Gmail directly", expanded=False):
-                    with st.form("alt_gmail_form"):
-                        alt_email = st.text_input("Enter registered Gmail", placeholder="e.g. tendar@gmail.com")
-                        alt_rem = st.checkbox("Remember this browser (60 days)", value=True, key="alt_rem_cb")
-                        if st.form_submit_button("Verify & Continue ➔", use_container_width=True):
-                            inp = str(alt_email).strip().lower()
-                            matched = users_df[users_df["Email"].str.strip().str.lower() == inp]
-                            if matched.empty:
-                                st.error(f"⛔ ACCESS DENIED: '{inp}' is not on the authorized OAG staff roster.")
-                            else:
-                                st.session_state.pop("_ignore_remembered_cookies", None)
-                                st.session_state["perimeter_verified_email"] = inp
-                                if alt_rem:
-                                    st.session_state["pending_gmail_cookie"] = inp
-                                st.rerun()
             else:
                 with st.form("gmail_perimeter_form"):
                     st.markdown("##### ✉️ Staff Gmail Verification")
@@ -4716,7 +4700,7 @@ def login_screen():
 
         with st.form("pin_unlock_form"):
             st.markdown("##### 🔑 Enter 4-Digit Passcode")
-            entered_pin = st.text_input("4-Digit Passcode", type="password", max_chars=4, placeholder="••••", label_visibility="collapsed")
+            entered_pin = st.text_input("4-Digit Passcode", type="password", max_chars=4, placeholder="_ _ _ _", label_visibility="collapsed")
             remember_me = st.checkbox("Keep me signed in on this device", value=True)
             unlock_submitted = st.form_submit_button("🔓 Unlock Dashboard", type="primary", use_container_width=True)
 
