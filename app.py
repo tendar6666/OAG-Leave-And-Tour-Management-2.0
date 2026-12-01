@@ -4893,13 +4893,14 @@ def employee_dashboard(hide_title=False):
                 st.metric("Actual Service Tenure",
                             f"{years} Years, {months} Months, {days} Days")
 
-                penalty_days = balances.get("Service_Year_Penalty", 0)
+                penalty_days = float(balances.get("Service_Year_Penalty", 0) or 0.0)
+                pen_str = f"{penalty_days:g} days ({penalty_days / 365.25:.2f} yrs)" if penalty_days > 0 else "0 days"
                 joining_date = balances.get("JoiningDate", "N/A")
                 cum_ul_disp = balances.get("Cumulative_UL", 0.0)
                 used_ul_disp = balances.get("Used_UL", 0.0)
                 active_fy_disp = format_fy_short(balances.get("Active_FY", ""))
                 st.caption(
-                    f"Joining Date: {joining_date} | Service Penalties Applied: {penalty_days} days | "
+                    f"Joining Date: {joining_date} | Service Penalties Applied: {pen_str} | "
                     f"Cumulative UL (Prior FYs): {cum_ul_disp:g} days | Used UL ({active_fy_disp}): {used_ul_disp:g} days"
                 )
         except Exception as e:
@@ -6501,87 +6502,6 @@ def render_system_settings_branch_filter(key_prefix="sys_settings"):
     return resolve_visible_branches(viewer_role, viewer_branch, checked)
 
 
-def render_service_leave_duration_calculator(key_prefix="svc_calc"):
-    """Renders a standalone multi-period Date-Range Duration Calculator (Start Date to End Date with '+ Add Another Period')
-    right below 'Current Year Leave affecting Service Year' and 'Cummulative leave effecting Service year.(Education Leave & Etc).'.
-    Pure helper calculator — does not overwrite any Staff_Master field automatically.
-    """
-    count_key = f"{key_prefix}_period_count"
-    if count_key not in st.session_state:
-        st.session_state[count_key] = 1
-
-    with st.expander("🧮 Leave Period Duration & Year Calculator (Start Date ➔ End Date Helper)", expanded=False):
-        st.caption(
-            "Use this standalone calculator to add one or multiple leave periods (**Start Date** to **End Date**, inclusive) "
-            "and see the exact **Total Days** and **Total Years** (`Days ÷ 365.25`) so you can easily type the number above."
-        )
-        total_days = 0
-        period_summaries = []
-        num_periods = max(1, int(st.session_state.get(count_key, 1)))
-
-        today_d = get_cta_today()
-        min_calc_date = date(1950, 1, 1)
-        max_calc_date = date(3000, 12, 31)
-
-        for i in range(num_periods):
-            c_p1, c_p2, c_p3 = st.columns([1.8, 1.8, 2.4])
-            with c_p1:
-                sd = st.date_input(
-                    f"Period #{i + 1} Start Date",
-                    value=today_d,
-                    min_value=min_calc_date,
-                    max_value=max_calc_date,
-                    key=f"{key_prefix}_sd_{i}",
-                )
-            with c_p2:
-                ed = st.date_input(
-                    f"Period #{i + 1} End Date",
-                    value=today_d,
-                    min_value=min_calc_date,
-                    max_value=max_calc_date,
-                    key=f"{key_prefix}_ed_{i}",
-                )
-            with c_p3:
-                st.write("")
-                if isinstance(sd, date) and isinstance(ed, date):
-                    if ed >= sd:
-                        p_days = (ed - sd).days + 1
-                        p_yrs = p_days / 365.25
-                        total_days += p_days
-                        period_summaries.append((i + 1, sd, ed, p_days, p_yrs))
-                        st.info(f"**Period #{i + 1}:** `{p_days:,} day(s)`  •  **`{p_yrs:.2f} year(s)`**")
-                    else:
-                        st.warning(f"⚠️ Period #{i + 1}: End Date is before Start Date")
-
-        b_c1, b_c2, _ = st.columns([1.4, 1.4, 2.2])
-        with b_c1:
-            if st.button("➕ Add Another Period", key=f"{key_prefix}_btn_add_period", use_container_width=True):
-                st.session_state[count_key] = num_periods + 1
-                st.rerun()
-        with b_c2:
-            if num_periods > 1:
-                if st.button("➖ Remove Last Period", key=f"{key_prefix}_btn_rem_period", use_container_width=True):
-                    idx_rem = num_periods - 1
-                    st.session_state.pop(f"{key_prefix}_sd_{idx_rem}", None)
-                    st.session_state.pop(f"{key_prefix}_ed_{idx_rem}", None)
-                    st.session_state[count_key] = max(1, num_periods - 1)
-                    st.rerun()
-
-        total_years = total_days / 365.25
-        approx_yrs = int(total_days // 365.25)
-        rem_days_after_yr = total_days - int(round(approx_yrs * 365.25))
-        approx_months = int(max(0, rem_days_after_yr) // 30.4375)
-        approx_rem_days = int(round(max(0, rem_days_after_yr) - (approx_months * 30.4375)))
-
-        st.success(
-            f"📊 **Calculator Result ({len(period_summaries)} period(s)):**  "
-            f"**Total Days = `{total_days:,} days`**   |   "
-            f"**Total Years = `{total_years:.2f} years`** "
-            f"*(≈ {approx_yrs} yr, {approx_months} mo, {approx_rem_days} d)*\n\n"
-            f"💡 *Note: The `Staff_Master` fields above store **Total Days** (e.g. enter `{total_days}` for `{total_years:.2f} years`).*"
-        )
-
-
 def render_system_settings(is_admin=True):
     st.subheader("⚙️ System Settings & Administration")
     st.caption("Complete administrative control panel for leave rules, staff profiles, balance adjustments, and offline backups.")
@@ -7316,20 +7236,19 @@ def render_system_settings(is_admin=True):
 
                 c_ef1, c_ef2 = st.columns(2)
                 new_cur_eff = c_ef1.number_input(
-                    "Current Year Leave affecting Service Year",
+                    "Current Year Leave affecting Service Year (in Days)",
                     value=0.0,
                     step=0.5,
                     help=STAFF_MASTER_FIELD_HELP["Current Year Leave affecting Service Year"],
                     key="add_cur_eff",
                 )
                 new_cum_eff = c_ef2.number_input(
-                    "Cummulative leave effecting Service year.(Education Leave & Etc).",
+                    "Cummulative leave effecting Service year.(Education Leave & Etc). (in Days)",
                     value=0.0,
                     step=0.5,
                     help=STAFF_MASTER_FIELD_HELP["Cummulative leave effecting Service year.(Education Leave & Etc)."],
                     key="add_cum_eff",
                 )
-                render_service_leave_duration_calculator(key_prefix="add_stf_svc_calc")
 
             if st.button("Create Staff Member & Save All Balances", type="primary", key="btn_create_new_staff"):
                 if not new_name.strip() or not new_post.strip():
@@ -7679,88 +7598,102 @@ def render_system_settings(is_admin=True):
 
                     c_sef1, c_sef2 = st.columns(2)
                     ed_cur_eff = c_sef1.number_input(
-                        "Current Year Leave affecting Service Year",
+                        "Current Year Leave affecting Service Year (in Days)",
                         value=orig_cur_eff,
                         step=0.5,
                         help=STAFF_MASTER_FIELD_HELP["Current Year Leave affecting Service Year"],
                         key=f"ed_cureff_{e_user}",
                     )
                     ed_cum_eff = c_sef2.number_input(
-                        "Cummulative leave effecting Service year.(Education Leave & Etc).",
+                        "Cummulative leave effecting Service year.(Education Leave & Etc). (in Days)",
                         value=orig_cum_eff,
                         step=0.5,
                         help=STAFF_MASTER_FIELD_HELP["Cummulative leave effecting Service year.(Education Leave & Etc)."],
                         key=f"ed_cumeff_{e_user}",
                     )
-                    render_service_leave_duration_calculator(key_prefix=f"ed_stf_svc_calc_{e_user}")
 
             if st.button("💾 Save Staff Profile & Complete Leave Ledger", type="primary", key="btn_save_u_edit"):
-                with st.spinner("Updating staff profile and Staff_Master ledger..."):
-                    clean_new_name = edit_name.strip() if is_central_viewer and edit_name.strip() else str(e_user).strip()
-                    is_edit_auditor = (str(edit_role).strip() == "Auditor")
-                    join_str_new = "" if is_edit_auditor else edit_join.strftime("%Y-%m-%d")
+                old_u_name = str(e_user).strip()
+                clean_new_name = edit_name.strip() if is_central_viewer and edit_name.strip() else old_u_name
+                dup_name_exists = (
+                    clean_new_name != old_u_name
+                    and users_df is not None
+                    and not users_df.empty
+                    and ((users_df.index != u_idx) & (users_df["Name"].astype(str).str.strip() == clean_new_name)).any()
+                )
+                if dup_name_exists:
+                    st.error(f"Another staff member named '{clean_new_name}' already exists! Please use a unique name.")
+                else:
+                    with st.spinner("Updating staff profile and Staff_Master ledger..."):
+                        is_edit_auditor = (str(edit_role).strip() == "Auditor")
+                        join_str_new = "" if is_edit_auditor else edit_join.strftime("%Y-%m-%d")
 
-                    users_df.at[u_idx, "Name"] = clean_new_name
-                    users_df.at[u_idx, "Role"] = edit_role
-                    users_df.at[u_idx, "Post"] = edit_post.strip()
-                    users_df.at[u_idx, "JoiningDate"] = join_str_new
-                    users_df.at[u_idx, "Branch"] = edit_branch.strip()
-                    users_df.at[u_idx, "PIN"] = str(new_pin_reset).strip()
-                    users_df.at[u_idx, "Email"] = str(edit_email).strip().lower()
-                    _gsheets_retry(conn.update, worksheet="Users", data=users_df)
+                        users_df.at[u_idx, "Name"] = clean_new_name
+                        users_df.at[u_idx, "Role"] = edit_role
+                        users_df.at[u_idx, "Post"] = edit_post.strip()
+                        users_df.at[u_idx, "JoiningDate"] = join_str_new
+                        users_df.at[u_idx, "Branch"] = edit_branch.strip()
+                        users_df.at[u_idx, "PIN"] = str(new_pin_reset).strip()
+                        users_df.at[u_idx, "Email"] = str(edit_email).strip().lower()
+                        _gsheets_retry(conn.update, worksheet="Users", data=users_df)
 
-                    if is_edit_auditor:
-                        if staff_df is not None and not staff_df.empty and sm_idx is not None:
-                            sm_after = staff_df[staff_df["Name"].astype(str).str.strip() != str(e_user).strip()]
-                            _gsheets_retry(conn.update, worksheet="Staff_Master", data=sm_after)
-                    elif staff_df is not None and not staff_df.empty and sm_idx is not None:
-                        for c in staff_df.columns:
-                            staff_df[c] = staff_df[c].astype(object)
-                        staff_df.at[sm_idx, "Name"] = clean_new_name
-                        staff_df.at[sm_idx, "Post"] = edit_post.strip()
-                        staff_df.at[sm_idx, "JoiningDate"] = join_str_new
-                        staff_df.at[sm_idx, "Branch"] = edit_branch.strip()
+                        if is_edit_auditor:
+                            if staff_df is not None and not staff_df.empty and sm_idx is not None:
+                                sm_after = staff_df[staff_df["Name"].astype(str).str.strip() != old_u_name]
+                                _gsheets_retry(conn.update, worksheet="Staff_Master", data=sm_after)
+                        elif staff_df is not None and not staff_df.empty and sm_idx is not None:
+                            for c in staff_df.columns:
+                                staff_df[c] = staff_df[c].astype(object)
+                            staff_df.at[sm_idx, "Name"] = clean_new_name
+                            staff_df.at[sm_idx, "Post"] = edit_post.strip()
+                            staff_df.at[sm_idx, "JoiningDate"] = join_str_new
+                            staff_df.at[sm_idx, "Branch"] = edit_branch.strip()
 
-                        if is_central_viewer:
-                            staff_df.at[sm_idx, "Active_FY"] = str(edit_active_fy).strip() or get_current_financial_year_dates()[2]
+                            if is_central_viewer:
+                                staff_df.at[sm_idx, "Active_FY"] = str(edit_active_fy).strip() or get_current_financial_year_dates()[2]
 
-                            staff_df.at[sm_idx, "Opening_CL"] = ed_o_cl
-                            staff_df.at[sm_idx, "Addition_CL"] = ed_a_cl
-                            staff_df.at[sm_idx, "Penalty_CL(UL Effect)"] = ed_p_cl
-                            staff_df.at[sm_idx, "Used_CL"] = ed_u_cl
-                            staff_df.at[sm_idx, "Balance_CL"] = ed_b_cl
+                                staff_df.at[sm_idx, "Opening_CL"] = ed_o_cl
+                                staff_df.at[sm_idx, "Addition_CL"] = ed_a_cl
+                                staff_df.at[sm_idx, "Penalty_CL(UL Effect)"] = ed_p_cl
+                                staff_df.at[sm_idx, "Used_CL"] = ed_u_cl
+                                staff_df.at[sm_idx, "Balance_CL"] = ed_b_cl
 
-                            staff_df.at[sm_idx, "Opening_SL"] = ed_o_sl
-                            staff_df.at[sm_idx, "Addition_SL"] = ed_a_sl
-                            staff_df.at[sm_idx, "Penalty_SL(UL Effect)"] = ed_p_sl
-                            staff_df.at[sm_idx, "Used_SL"] = ed_u_sl
-                            staff_df.at[sm_idx, "Balance_SL"] = ed_b_sl
+                                staff_df.at[sm_idx, "Opening_SL"] = ed_o_sl
+                                staff_df.at[sm_idx, "Addition_SL"] = ed_a_sl
+                                staff_df.at[sm_idx, "Penalty_SL(UL Effect)"] = ed_p_sl
+                                staff_df.at[sm_idx, "Used_SL"] = ed_u_sl
+                                staff_df.at[sm_idx, "Balance_SL"] = ed_b_sl
 
-                            staff_df.at[sm_idx, "Opening_AL"] = ed_o_al
-                            staff_df.at[sm_idx, "Addition_AL"] = ed_a_al
-                            staff_df.at[sm_idx, "Penalty_AL(UL Effect)"] = ed_p_al
-                            staff_df.at[sm_idx, "Used_AL"] = ed_u_al
-                            staff_df.at[sm_idx, "Encashed_AL"] = ed_e_al
-                            staff_df.at[sm_idx, "Balance_AL"] = ed_b_al
+                                staff_df.at[sm_idx, "Opening_AL"] = ed_o_al
+                                staff_df.at[sm_idx, "Addition_AL"] = ed_a_al
+                                staff_df.at[sm_idx, "Penalty_AL(UL Effect)"] = ed_p_al
+                                staff_df.at[sm_idx, "Used_AL"] = ed_u_al
+                                staff_df.at[sm_idx, "Encashed_AL"] = ed_e_al
+                                staff_df.at[sm_idx, "Balance_AL"] = ed_b_al
 
-                            staff_df.at[sm_idx, "Opening_UL"] = ed_o_ul
-                            staff_df.at[sm_idx, "Addition_UL"] = ed_a_ul
-                            staff_df.at[sm_idx, "Used_UL"] = ed_u_ul
-                            staff_df.at[sm_idx, "Balance_UL"] = ed_b_ul
-                            staff_df.at[sm_idx, "Cumulative_UL"] = ed_cum_ul
-                            staff_df.at[sm_idx, "Last_UL_Milestone"] = ed_ms_ul
-                            staff_df.at[sm_idx, "Current Year Leave affecting Service Year"] = ed_cur_eff
-                            staff_df.at[sm_idx, "Cummulative leave effecting Service year.(Education Leave & Etc)."] = ed_cum_eff
-                            staff_df.at[sm_idx, "Service Year"] = live_svc_yr
-                            staff_df.at[sm_idx, "Service Year Penalty"] = ed_svc_pen
-                            staff_df.at[sm_idx, "Actual Service Year"] = live_act_svc
+                                staff_df.at[sm_idx, "Opening_UL"] = ed_o_ul
+                                staff_df.at[sm_idx, "Addition_UL"] = ed_a_ul
+                                staff_df.at[sm_idx, "Used_UL"] = ed_u_ul
+                                staff_df.at[sm_idx, "Balance_UL"] = ed_b_ul
+                                staff_df.at[sm_idx, "Cumulative_UL"] = ed_cum_ul
+                                staff_df.at[sm_idx, "Last_UL_Milestone"] = ed_ms_ul
+                                staff_df.at[sm_idx, "Current Year Leave affecting Service Year"] = ed_cur_eff
+                                staff_df.at[sm_idx, "Cummulative leave effecting Service year.(Education Leave & Etc)."] = ed_cum_eff
+                                staff_df.at[sm_idx, "Service Year"] = live_svc_yr
+                                staff_df.at[sm_idx, "Service Year Penalty"] = ed_svc_pen
+                                staff_df.at[sm_idx, "Actual Service Year"] = live_act_svc
 
-                        synced_sm = inject_balance_formulas(staff_df)
-                        _gsheets_retry(conn.update, worksheet="Staff_Master", data=synced_sm)
+                            synced_sm = inject_balance_formulas(staff_df)
+                            _gsheets_retry(conn.update, worksheet="Staff_Master", data=synced_sm)
 
-                    _invalidate_sheet_cache("Users", "Staff_Master")
-                    st.success(f"✅ Updated profile, PIN, and complete leave ledger for {clean_new_name}!")
-                    st.rerun()
+                        if clean_new_name != old_u_name:
+                            cascade_staff_rename(old_u_name, clean_new_name)
+                            if str(st.session_state.get("user_name", "")).strip() == old_u_name:
+                                st.session_state.user_name = clean_new_name
+
+                        _invalidate_sheet_cache("Users", "Staff_Master")
+                        st.success(f"✅ Updated profile, PIN, and complete leave ledger for {clean_new_name}!")
+                        st.rerun()
 
             if is_central_viewer:
                 with st.expander("🗑️ Remove / Delete Staff Member from System", expanded=False):
@@ -10471,6 +10404,128 @@ def find_users_missing_from_staff_master(users_df, staff_df, active_fy=None):
     return missing_users
 
 
+def _replace_staff_name_in_df(df, old_name, new_name, target_cols):
+    """Replaces exact staff name (and standard Branch Manager / Rejection attribution strings) in target_cols.
+    Returns (updated_df, changed_row_count).
+    """
+    if df is None or df.empty:
+        return df, 0
+    old_clean = str(old_name or "").strip()
+    new_clean = str(new_name or "").strip()
+    if not old_clean or not new_clean or old_clean == new_clean:
+        return df, 0
+
+    exact_replacements = {
+        old_clean: new_clean,
+        f"{old_clean} (Branch Manager)": f"{new_clean} (Branch Manager)",
+        f"Rejected by Branch Manager {old_clean}": f"Rejected by Branch Manager {new_clean}",
+        f"Rejected by {old_clean}": f"Rejected by {new_clean}",
+    }
+
+    present_cols = [c for c in target_cols if c in df.columns]
+    if not present_cols:
+        return df, 0
+
+    out = df.copy()
+    changed_rows = set()
+    for col in present_cols:
+        col_vals = out[col].tolist()
+        new_vals = []
+        col_changed = False
+        for pos_idx, val in enumerate(col_vals):
+            if pd.isna(val):
+                new_vals.append(val)
+                continue
+            s_val = str(val).strip()
+            if s_val in exact_replacements:
+                new_vals.append(exact_replacements[s_val])
+                changed_rows.add(pos_idx)
+                col_changed = True
+            else:
+                new_vals.append(val)
+        if col_changed:
+            out[col] = pd.Series(new_vals, index=out.index, dtype=object)
+    return out, len(changed_rows)
+
+
+def cascade_staff_rename(old_name, new_name, conn_override=None):
+    """Propagates a staff member's rename across LeaveRequests, TourSanctions, AuditLog,
+    and any historical *_Archive_FY* worksheets so past leaves, tours, and audit logs remain linked.
+    """
+    old_clean = str(old_name or "").strip()
+    new_clean = str(new_name or "").strip()
+    if not old_clean or not new_clean or old_clean == new_clean:
+        return {"updated_sheets": [], "updated_rows": 0}
+
+    active_conn = conn_override if conn_override is not None else globals().get("conn")
+    if active_conn is None:
+        return {"updated_sheets": [], "updated_rows": 0}
+
+    _gs_read = globals().get("_gsheets_read")
+    _retry_fn = globals().get("_gsheets_retry")
+
+    def _read_ws(ws_title):
+        if callable(_gs_read):
+            return _gs_read(active_conn, ws_title)
+        return active_conn.read(worksheet=ws_title)
+
+    def _write_ws(ws_title, data_df):
+        if callable(_retry_fn):
+            return _retry_fn(active_conn.update, worksheet=ws_title, data=data_df)
+        return active_conn.update(worksheet=ws_title, data=data_df)
+
+    leave_cols = ("Name", "SelectedCoAdmin", "SelectedAdmin", "SupportedBy", "ApprovedBy", "PunchedBy")
+    tour_cols = (
+        "Name", "SelectedCoAdmin", "SelectedAdmin", "BranchManager",
+        "BMSupportedBy", "SupportedBy", "ApprovedBy", "SanctionedBy", "PunchedBy",
+    )
+    audit_cols = ("Employee", "Adjuster")
+
+    sheet_targets = [
+        ("LeaveRequests", leave_cols),
+        ("TourSanctions", tour_cols),
+        ("AuditLog", audit_cols),
+    ]
+
+    try:
+        arch_titles = _resolve_archive_titles(conn_override=conn_override)
+    except Exception:
+        arch_titles = []
+
+    for title in (arch_titles or []):
+        t_str = str(title).strip()
+        if t_str.startswith("LeaveRequests_Archive_"):
+            sheet_targets.append((t_str, leave_cols))
+        elif t_str.startswith("TourSanctions_Archive_"):
+            sheet_targets.append((t_str, tour_cols))
+        elif t_str.startswith("AuditLog_Archive_"):
+            sheet_targets.append((t_str, audit_cols))
+
+    updated_sheets = []
+    total_rows = 0
+    for ws_title, cols in sheet_targets:
+        try:
+            cur_df = _read_ws(ws_title)
+            if cur_df is None or cur_df.empty:
+                continue
+            upd_df, row_cnt = _replace_staff_name_in_df(cur_df, old_clean, new_clean, cols)
+            if row_cnt > 0:
+                _write_ws(ws_title, upd_df)
+                updated_sheets.append(ws_title)
+                total_rows += row_cnt
+        except Exception:
+            continue
+
+    if updated_sheets:
+        try:
+            _invalidate_sheet_cache("LeaveRequests", "TourSanctions", "AuditLog")
+            _clear_fn_cache("_read_cached_archive_sheet")
+        except Exception:
+            pass
+
+    return {"updated_sheets": updated_sheets, "updated_rows": total_rows}
+
+
 def _row_date_span_fy_years(df, start_col, end_col):
     """Collects financial start years covered by [start_col, end_col] spans in a DataFrame (IST-safe)."""
     years = set()
@@ -11860,6 +11915,7 @@ def main_dashboard():
 
     if users_df is not None and staff_df is not None:
         sm_needs_sync = False
+        in_place_renames = []
 
         # Detect in-place row renames in Users (when a user overwrites an existing row's Name in Users)
         if not users_df.empty and not staff_df.empty and "Name" in users_df.columns and "Name" in staff_df.columns:
@@ -11875,6 +11931,7 @@ def main_dashboard():
                     staff_df.at[s_idx_i, "Name"] = u_nm_i
                     all_sm_names.discard(s_nm_i)
                     all_sm_names.add(u_nm_i)
+                    in_place_renames.append((s_nm_i, u_nm_i))
                     sm_needs_sync = True
 
         missing_users = find_users_missing_from_staff_master(users_df, staff_df)
@@ -11914,6 +11971,10 @@ def main_dashboard():
             _gsheets_retry(conn.update, worksheet="Staff_Master",
                            data=inject_balance_formulas(staff_df))
             _invalidate_sheet_cache("Staff_Master")
+            for old_nm_r, new_nm_r in in_place_renames:
+                cascade_staff_rename(old_nm_r, new_nm_r)
+                if str(st.session_state.get("user_name", "")).strip() == old_nm_r:
+                    st.session_state.user_name = new_nm_r
         elif not staff_df.empty and not st.session_state.get("_grey_cols_verified_once", False):
             # Auto-recalculate all Grey Python-calculated columns once per session or after Refresh Data
             st.session_state["_grey_cols_verified_once"] = True
