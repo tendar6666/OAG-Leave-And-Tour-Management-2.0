@@ -8183,6 +8183,22 @@ def render_organization_calendar(fy_year_override=None, leaves_override=None, to
         return [_cal_parse_date(v) for v in series.tolist()]
 
     events = {day: [] for day in range(1, 32)}
+    _cal_branch_badge_colors = {
+        "HQ": "#1e3a8a",
+        "DB": "#6d28d9",
+        "NB": "#0f766e",
+        "SB": "#b45309",
+    }
+
+    def _cal_branch_badge(emp_name, fallback_branch="HQ"):
+        b_code = normalize_branch_code(branch_map.get(str(emp_name).strip(), fallback_branch))
+        b_bg = _cal_branch_badge_colors.get(b_code, "#334155")
+        return (
+            f'<span style="display:inline-block; background:{b_bg}; color:#fff; '
+            f'font-size:0.8em; font-weight:700; padding:0 4px; border-radius:3px; '
+            f'margin-right:4px; border:1px solid rgba(255,255,255,0.45); line-height:1.25;">'
+            f'{b_code}</span>'
+        )
 
     iter_requests = df_requests if (include_leaves and df_requests is not None and not df_requests.empty) else pd.DataFrame()
     if not iter_requests.empty:
@@ -8277,7 +8293,8 @@ def render_organization_calendar(fy_year_override=None, leaves_override=None, to
             else:
                 style = f"background: {bg}; color: {color}; border: {border}; text-decoration: {text_decor}; font-size: 0.75em; padding: 2px 4px; margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 2px; text-align: center;"
 
-            events[day].append(f'<div style="{style}" title="{status}">{event_txt}</div>')
+            br_badge = _cal_branch_badge(name, row.get('Department', 'HQ'))
+            events[day].append(f'<div style="{style}" title="{status}">{br_badge}{event_txt}</div>')
 
             curr_d += timedelta(days=1)
 
@@ -8325,6 +8342,7 @@ def render_organization_calendar(fy_year_override=None, leaves_override=None, to
                 except Exception:
                     legs_list = []
 
+            t_br_badge = _cal_branch_badge(name, row.get('Branch', 'HQ'))
             if legs_list and len(legs_list) > 0:
                 for leg in legs_list:
                     try:
@@ -8333,7 +8351,7 @@ def render_organization_calendar(fy_year_override=None, leaves_override=None, to
                         if start_d is None or end_d is None or start_d > month_end or end_d < month_start:
                             continue
                         dest = str(leg.get('destination', '')).strip()
-                        t_txt = f"✈️ {name} ({dest})"
+                        t_txt = f"✈️ {t_br_badge}{name} ({dest})"
                         curr_d = max(start_d, month_start)
                         loop_end = min(end_d, month_end)
                         while curr_d <= loop_end:
@@ -8348,7 +8366,7 @@ def render_organization_calendar(fy_year_override=None, leaves_override=None, to
                     if start_d is None or end_d is None or start_d > month_end or end_d < month_start:
                         continue
                     dest = str(row.get('Destination', '')).strip()
-                    t_txt = f"✈️ {name} ({dest})"
+                    t_txt = f"✈️ {t_br_badge}{name} ({dest})"
                     curr_d = max(start_d, month_start)
                     loop_end = min(end_d, month_end)
                     while curr_d <= loop_end:
@@ -9184,7 +9202,8 @@ def admin_dashboard():
                 st.error(f"🔔 You have {len(pending_requests)} leave request(s) waiting for approval!")
                 for idx, row in pending_requests.iterrows():
                     is_adm_pend_act = _is_active_sheet_row(row)
-                    with st.expander(f"{row['Name']} - {row['LeaveType']} ({row['TotalDays']} days)"):
+                    adm_pend_br = branch_map_adm.get(str(row['Name']).strip(), 'HQ')
+                    with st.expander(f"{row['Name']} [{adm_pend_br}] - {row['LeaveType']} ({row['TotalDays']} days)"):
                         st.write(f"**Dates:** {row['StartDate']} to {row['EndDate']}")
                         st.write(f"**Submitted Date & Time:** `{row.get('ApplicationDate', 'N/A')}`")
                         st.write(f"**Department:** {row.get('Department', '')}")
@@ -9337,7 +9356,8 @@ def admin_dashboard():
             
             for idx, row in current_page_df.iterrows():
                 col1, col2 = st.columns([5, 1])
-                col1.write(f"**{row['Name']}** — {row['LeaveType']}: **{row['TotalDays']} Day(s)** ({row['StartDate']} to {row['EndDate']})")
+                adm_app_br = branch_map_adm.get(str(row['Name']).strip(), 'HQ')
+                col1.write(f"**{row['Name']}** `{adm_app_br}` — {row['LeaveType']}: **{row['TotalDays']} Day(s)** ({row['StartDate']} to {row['EndDate']})")
                 if col2.button("📄 Preview", key=f"prev_admin_{row['ID']}"):
                     pdf_bytes = generate_leave_pdf(row)
                     open_pdf_dialog(pdf_bytes, f"{row['Name']}_{row['StartDate']}_Leave.pdf")
@@ -9390,7 +9410,8 @@ def admin_dashboard():
                 st.error(f"🔔 You have {len(pending_tours)} tour sanction request(s) waiting for approval!")
                 for idx, tr in pending_tours.iterrows():
                     is_adm_tr_act = _is_active_sheet_row(tr)
-                    with st.expander(f"✈️ {tr['Name']} — Tour to {tr['Destination']} ({tr['TotalDays']} Day(s))", expanded=True):
+                    adm_tr_br = branch_map_adm.get(str(tr['Name']).strip(), tr.get('Branch', 'HQ'))
+                    with st.expander(f"✈️ {tr['Name']} [{adm_tr_br}] — Tour to {tr['Destination']} ({tr['TotalDays']} Day(s))", expanded=True):
                         st.write(f"**Travel Dates:** {tr['DepartureDate']} to {tr['ArrivalDate']}")
                         st.write(f"**Conveyance:** {tr.get('ConveyanceMode', 'Road')}")
                         st.write(f"**Assigned Routing:** Co-Admin Support: **{tr.get('SelectedCoAdmin', 'N/A')}** ➔ Sanctioning Admin: **{tr.get('SelectedAdmin', 'N/A')}**")
@@ -9525,7 +9546,8 @@ def admin_dashboard():
                 t_e_idx = t_s_idx + tr_per_page
                 for _, r in all_sanc.iloc[t_s_idx:t_e_idx].iterrows():
                     c_info, c_pdf = st.columns([5, 1])
-                    c_info.write(f"**{r['Name']}** — Tour to **{r['Destination']}** ({r['DepartureDate']} to {r['ArrivalDate']}) — Status: {r['Status']}")
+                    adm_arch_tr_br = branch_map_adm.get(str(r['Name']).strip(), r.get('Branch', 'HQ'))
+                    c_info.write(f"**{r['Name']}** `{adm_arch_tr_br}` — Tour to **{r['Destination']}** ({r['DepartureDate']} to {r['ArrivalDate']}) — Status: {r['Status']}")
                     if c_pdf.button("📄 PDF", key=f"arch_tr_pdf_{r['ID']}"):
                         pdf_bytes = generate_tour_sanction_pdf(r)
                         if pdf_bytes:
@@ -9616,7 +9638,8 @@ def coadmin_dashboard():
 
                     for idx, row in current_page_df.iterrows():
                         col1, col2 = st.columns([5, 1])
-                        col1.write(f"**{row['Name']}** - {row['LeaveType']} ({row['StartDate']} to {row['EndDate']}) - {row['Status']}")
+                        co_ov_br = branch_map_co.get(str(row['Name']).strip(), 'HQ')
+                        col1.write(f"**{row['Name']}** `{co_ov_br}` - {row['LeaveType']} ({row['StartDate']} to {row['EndDate']}) - {row['Status']}")
                         if col2.button("📄 View PDF", key=f"prev_co_{row['ID']}"):
                             pdf_bytes = generate_leave_pdf(row)
                             open_pdf_dialog(pdf_bytes, f"{row['Name']}_{row['StartDate']}_Leave.pdf")
@@ -9666,7 +9689,8 @@ def coadmin_dashboard():
             else:
                 for idx, row in to_review.iterrows():
                     is_co_lv_act = _is_active_sheet_row(row)
-                    with st.expander(f"{row['Name']} requested {row['TotalDays']} days of {row['LeaveType']}"):
+                    co_rev_br = branch_map_co.get(str(row['Name']).strip(), 'HQ')
+                    with st.expander(f"{row['Name']} [{co_rev_br}] requested {row['TotalDays']} days of {row['LeaveType']}"):
                         st.write(
                             f"**Dates:** {row['StartDate']} to {row['EndDate']}")
                         st.write(f"**Submitted Date & Time:** `{row.get('ApplicationDate', 'N/A')}`")
@@ -9732,7 +9756,8 @@ def coadmin_dashboard():
             else:
                 for idx, tr in to_support_tours.iterrows():
                     is_co_tr_act = _is_active_sheet_row(tr)
-                    with st.expander(f"✈️ {tr['Name']} — Tour to {tr['Destination']} ({tr['TotalDays']} Day(s))", expanded=True):
+                    co_tr_br = branch_map_co.get(str(tr['Name']).strip(), tr.get('Branch', 'HQ'))
+                    with st.expander(f"✈️ {tr['Name']} [{co_tr_br}] — Tour to {tr['Destination']} ({tr['TotalDays']} Day(s))", expanded=True):
                         st.write(f"**Travel Dates:** {tr['DepartureDate']} to {tr['ArrivalDate']}")
                         st.write(f"**Conveyance:** {tr.get('ConveyanceMode', 'Road')}")
                         st.write(f"**Assigned Routing:** Co-Admin Support: **{tr.get('SelectedCoAdmin', 'N/A')}** ➔ Sanctioning Admin: **{tr.get('SelectedAdmin', 'N/A')}**")
@@ -9916,7 +9941,8 @@ def accounts_dashboard():
                     else:
                         display_status = raw_status
 
-                    col1.write(f"**{row['Name']}** - {row['LeaveType']} ({row['StartDate']} to {row['EndDate']}) - Status: {display_status}")
+                    acct_row_br = branch_map_acct.get(str(row['Name']).strip(), 'HQ')
+                    col1.write(f"**{row['Name']}** `{acct_row_br}` - {row['LeaveType']} ({row['StartDate']} to {row['EndDate']}) - Status: {display_status}")
 
                     if col2.button(" Preview", key=f"prev_acc_all_{row['ID']}"):
                         pdf_bytes = generate_leave_pdf(row)
@@ -9983,7 +10009,8 @@ def accounts_dashboard():
                 st.error(f"🔔 You have {len(action_required)} approved leave request(s) waiting to be punched in the register!")
                 for idx, row in action_required.iterrows():
                     is_act_req_row = _is_active_sheet_row(row)
-                    with st.expander(f"{row['Name']} took {row['TotalDays']} days of {row['LeaveType']}"):
+                    acct_act_br = branch_map_acct.get(str(row['Name']).strip(), 'HQ')
+                    with st.expander(f"{row['Name']} [{acct_act_br}] took {row['TotalDays']} days of {row['LeaveType']}"):
                         st.write(f"**Dates:** {row['StartDate']} to {row['EndDate']}")
                         st.write(f"**Department:** {row.get('Department', '')}")
                         if "Other" in str(row['LeaveType']) or row.get("EffectsServiceYear") == "Yes":
@@ -10043,7 +10070,8 @@ def accounts_dashboard():
                 for idx, r in to_punch.iterrows():
                     is_acct_tr_act = _is_active_sheet_row(r)
                     c1, c2, c3 = st.columns([4, 1.5, 1.5])
-                    c1.write(f"**{r['Name']}** — Tour to **{r['Destination']}** ({r['DepartureDate']} to {r['ArrivalDate']})")
+                    acct_tr_br = branch_map_acct.get(str(r['Name']).strip(), r.get('Branch', 'HQ'))
+                    c1.write(f"**{r['Name']}** `{acct_tr_br}` — Tour to **{r['Destination']}** ({r['DepartureDate']} to {r['ArrivalDate']})")
                     if c2.button("📄 Preview", key=f"prev_tr_acc_{r['ID']}"):
                         pdf_bytes = generate_tour_sanction_pdf(r)
                         if pdf_bytes:
@@ -10085,7 +10113,8 @@ def accounts_dashboard():
             at_e = at_s + acc_tr_per_page
             for _, r in all_trs.iloc[at_s:at_e].iterrows():
                 c1, c2 = st.columns([5, 1])
-                c1.write(f"**{r['Name']}** — Tour to **{r['Destination']}** ({r['DepartureDate']} to {r['ArrivalDate']}) — Status: {r['Status']} — Punched: {r.get('AccountsPunched', 'No')}")
+                acct_all_tr_br = branch_map_acct.get(str(r['Name']).strip(), r.get('Branch', 'HQ'))
+                c1.write(f"**{r['Name']}** `{acct_all_tr_br}` — Tour to **{r['Destination']}** ({r['DepartureDate']} to {r['ArrivalDate']}) — Status: {r['Status']} — Punched: {r.get('AccountsPunched', 'No')}")
                 if c2.button("📄 PDF", key=f"acc_all_tr_pdf_{r['ID']}"):
                     pdf_bytes = generate_tour_sanction_pdf(r)
                     if pdf_bytes:
