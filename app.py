@@ -311,16 +311,34 @@ def load_users_data():
 
 
 BRANCH_FILTER_ORDER = ["HQ", "DB", "NB", "SB"]
+BRANCH_SHORT_TIBETAN = {
+    "HQ": "དབུས།",
+    "DB": "བདེ་ཡན།",
+    "NB": "བལ་ཡན།",
+    "SB": "ལྷོ་ཡན།",
+}
 BRANCH_FILTER_LABELS = {
     "HQ": "དབུས། (HQ)",
-    "DB": "DB",
-    "NB": "NB",
-    "SB": "SB",
+    "DB": "བདེ་ཡན། (DB)",
+    "NB": "བལ་ཡན། (NB)",
+    "SB": "ལྷོ་ཡན། (SB)",
 }
 
 
+def format_branch_short_tibetan(branch_val):
+    """Returns the Tibetan short branch name (དབུས།, བདེ་ཡན།, བལ་ཡན།, ལྷོ་ཡན།)."""
+    b = normalize_branch_code(branch_val)
+    return BRANCH_SHORT_TIBETAN.get(b, b)
+
+
+def format_branch_label(branch_val):
+    """Returns bilingual branch label: དབུས། (HQ), བདེ་ཡན། (DB), བལ་ཡན། (NB), ལྷོ་ཡན། (SB)."""
+    b = normalize_branch_code(branch_val)
+    return BRANCH_FILTER_LABELS.get(b, b)
+
+
 def format_branch_scope(branches):
-    """Formats a list of branch codes for display, designating HQ as དབུས། (HQ)."""
+    """Formats a list of branch codes for display using Tibetan short names + codes."""
     if not branches:
         return "None"
     return ", ".join(BRANCH_FILTER_LABELS.get(b, b) for b in branches)
@@ -446,68 +464,77 @@ def get_user_branch_map():
     return build_user_branch_map(u_df, s_df)
 
 
-def _ensure_branch_filter_state(viewer_name):
-    """Initializes or resets central branch checkbox state when the signed-in user changes."""
+def _ensure_branch_filter_state(viewer_name, key_prefix="org_cal"):
+    """Initializes or resets per-panel central branch checkbox state when the signed-in user changes.
+    Each panel (`org_cal`, `adm_mbt`, `co_mbt`, `co_org_avail`, `acct_mbt`, etc.) keeps its own state
+    so Calendar and Master Balance Table branch filters never overwrite or conflict with each other.
+    """
     owner_key = str(viewer_name or "").strip()
-    state = st.session_state.get("branch_filter_state")
+    norm_prefix = str(key_prefix or "org_cal").strip() or "org_cal"
+    state_key = "branch_filter_state" if norm_prefix == "org_cal" else f"branch_filter_state_{norm_prefix}"
+    state = st.session_state.get(state_key)
     if not isinstance(state, dict) or state.get("owner") != owner_key:
-        st.session_state["branch_filter_state"] = {
+        st.session_state[state_key] = {
             "owner": owner_key,
             "HQ": True,
             "DB": False,
             "NB": False,
             "SB": False,
         }
+        chk_prefix = f"bf_chk_{norm_prefix}_"
         for k in list(st.session_state.keys()):
-            if str(k).startswith("bf_chk_"):
+            if str(k).startswith(chk_prefix):
                 del st.session_state[k]
-    return st.session_state["branch_filter_state"]
+    return st.session_state[state_key]
 
 
-def _on_branch_checkbox_change(widget_key, branch_code):
-    state = _ensure_branch_filter_state(st.session_state.get("user_name", ""))
+def _on_branch_checkbox_change(widget_key, branch_code, key_prefix="org_cal"):
+    state = _ensure_branch_filter_state(st.session_state.get("user_name", ""), key_prefix)
     state[branch_code] = bool(st.session_state.get(widget_key, False))
 
 
 def get_active_visible_branches():
-    """Computes effective visible branch codes for the current signed-in user."""
+    """Computes effective visible branch codes for the current signed-in user (primary page scope)."""
     viewer_name = st.session_state.get("user_name", "")
     viewer_role = st.session_state.get("user_role", "Employee")
     viewer_branch = get_user_branch(viewer_name) if viewer_name else "HQ"
     if not is_central_branch_filter_role(viewer_role, viewer_branch):
         return resolve_visible_branches(viewer_role, viewer_branch)
-    state = _ensure_branch_filter_state(viewer_name)
+    state = _ensure_branch_filter_state(viewer_name, "org_cal")
     checked = [b for b in BRANCH_FILTER_ORDER if state.get(b, b == "HQ")]
     return resolve_visible_branches(viewer_role, viewer_branch, checked)
 
 
-def _ensure_org_cal_branch_state(viewer_name):
-    """Initializes full-organization calendar checkboxes for Branch Managers and Branch Accounts."""
+def _ensure_org_cal_branch_state(viewer_name, key_prefix="org_cal"):
+    """Initializes full-organization calendar checkboxes for Branch Managers and Branch Accounts (per panel)."""
     owner_key = str(viewer_name or "").strip()
-    state = st.session_state.get("org_cal_branch_filter_state")
+    norm_prefix = str(key_prefix or "org_cal").strip() or "org_cal"
+    state_key = "org_cal_branch_filter_state" if norm_prefix == "org_cal" else f"org_cal_branch_filter_state_{norm_prefix}"
+    state = st.session_state.get(state_key)
     if not isinstance(state, dict) or state.get("owner") != owner_key:
-        st.session_state["org_cal_branch_filter_state"] = {
+        st.session_state[state_key] = {
             "owner": owner_key,
             "HQ": True,
             "DB": True,
             "NB": True,
             "SB": True,
         }
+        chk_prefix = f"bf_cal_chk_{norm_prefix}_"
         for k in list(st.session_state.keys()):
-            if str(k).startswith("bf_cal_chk_"):
+            if str(k).startswith(chk_prefix):
                 del st.session_state[k]
-    return st.session_state["org_cal_branch_filter_state"]
+    return st.session_state[state_key]
 
 
-def _on_org_cal_checkbox_change(widget_key, branch_code):
-    state = _ensure_org_cal_branch_state(st.session_state.get("user_name", ""))
+def _on_org_cal_checkbox_change(widget_key, branch_code, key_prefix="org_cal"):
+    state = _ensure_org_cal_branch_state(st.session_state.get("user_name", ""), key_prefix)
     state[branch_code] = bool(st.session_state.get(widget_key, True))
 
 
 def render_branch_filter_checkboxes(key_prefix="org_cal"):
-    """Renders HQ, DB, NB, SB checkboxes for Central Admin, Co-Admin, and Central Accounts,
-    plus the full-organization calendar filter when Branch Manager or Branch Account views
-    the Organization Calendar (`key_prefix == 'org_cal'`).
+    """Renders independent HQ, DB, NB, SB checkboxes per `key_prefix` for Central Admin, Co-Admin,
+    and Central Accounts, plus the full-organization calendar/availability filter for Branch Managers
+    and Branch Accounts.
     """
     viewer_name = st.session_state.get("user_name", "")
     viewer_role = st.session_state.get("user_role", "Employee")
@@ -520,7 +547,7 @@ def render_branch_filter_checkboxes(key_prefix="org_cal"):
             or (key_prefix == "bm_org_avail" and norm_vr == "Branch Manager")
         )
         if allow_org_view:
-            cal_state = _ensure_org_cal_branch_state(viewer_name)
+            cal_state = _ensure_org_cal_branch_state(viewer_name, key_prefix)
             safe_user = "".join(ch if ch.isalnum() else "_" for ch in str(viewer_name))
             with st.container(border=True):
                 cols = st.columns([1.4, 1, 1, 1, 1])
@@ -528,22 +555,26 @@ def render_branch_filter_checkboxes(key_prefix="org_cal"):
                     st.markdown("**Branch Filter:**")
                 for idx, b_code in enumerate(BRANCH_FILTER_ORDER):
                     wkey = f"bf_cal_chk_{key_prefix}_{safe_user}_{b_code}"
-                    st.session_state[wkey] = bool(cal_state.get(b_code, True))
+                    desired_cal_val = bool(cal_state.get(b_code, True))
+                    if wkey not in st.session_state:
+                        st.session_state[wkey] = desired_cal_val
                     with cols[idx + 1]:
                         st.checkbox(
                             BRANCH_FILTER_LABELS.get(b_code, b_code),
                             key=wkey,
                             help=BRANCH_NAMES.get(b_code, b_code),
                             on_change=_on_org_cal_checkbox_change,
-                            args=(wkey, b_code),
+                            args=(wkey, b_code, key_prefix),
                         )
+                        if wkey in st.session_state:
+                            cal_state[b_code] = bool(st.session_state[wkey])
             checked_cal = [b for b in BRANCH_FILTER_ORDER if cal_state.get(b, True)]
             if not checked_cal:
-                st.warning("No branches selected. Check དབུས། (HQ), DB, NB, or SB above to view calendar events.")
+                st.warning("No branches selected. Check དབུས། (HQ), བདེ་ཡན། (DB), བལ་ཡན། (NB), or ལྷོ་ཡན། (SB) above to view calendar events.")
             return checked_cal
         return resolve_visible_branches(viewer_role, viewer_branch)
 
-    state = _ensure_branch_filter_state(viewer_name)
+    state = _ensure_branch_filter_state(viewer_name, key_prefix)
     safe_user = "".join(ch if ch.isalnum() else "_" for ch in str(viewer_name))
 
     with st.container(border=True):
@@ -561,12 +592,14 @@ def render_branch_filter_checkboxes(key_prefix="org_cal"):
                     key=wkey,
                     help=BRANCH_NAMES.get(b_code, b_code),
                     on_change=_on_branch_checkbox_change,
-                    args=(wkey, b_code),
+                    args=(wkey, b_code, key_prefix),
                 )
+                if wkey in st.session_state:
+                    state[b_code] = bool(st.session_state[wkey])
 
     checked = [b for b in BRANCH_FILTER_ORDER if state.get(b, b == "HQ")]
     if not checked:
-        st.warning("No branches selected. Check དབུས། (HQ), DB, NB, or SB above to view staff records.")
+        st.warning("No branches selected. Check དབུས། (HQ), བདེ་ཡན། (DB), བལ་ཡན། (NB), or ལྷོ་ཡན། (SB) above to view staff records.")
     return resolve_visible_branches(viewer_role, viewer_branch, checked)
 
 
@@ -3692,10 +3725,12 @@ def generate_leave_pdf(row):
             pdf.line(start_x, start_y + 8, pdf.get_x(), start_y + 8)
         
         pdf.set_xy(x + 95, y)
-        pdf.write(10, "༤། ལས་ཁུངས་དང་སྡེ་ཚན། ")
+        pdf.write(10, "༤། རྩིས་ཞིབ་བྱ་ཡུལ་སྡེ་ཚན། ")
         start_x = pdf.get_x()
         start_y = pdf.get_y()
-        pdf.write(10, f"{row.get('Department', '')}")
+        raw_dept_val = "" if pd.isna(row.get("Department")) else str(row.get("Department", "")).strip()
+        dept_pdf_disp = BRANCH_SHORT_TIBETAN.get(raw_dept_val.upper(), raw_dept_val)
+        pdf.write(10, f"{dept_pdf_disp}")
         if pdf.get_x() > start_x:
             pdf.line(start_x, start_y + 8, pdf.get_x(), start_y + 8)
         pdf.ln(10)
@@ -3833,7 +3868,8 @@ def generate_leave_pdf(row):
         pdf.set_xy(115, y - 8)
         approved_by = str(row.get('ApprovedBy', '')).strip()
         if approved_by and approved_by != "nan":
-            pdf.cell(75, 10, approved_by, align="C")
+            approved_by_disp = approved_by.replace("(Branch Manager)", "(ཡན་ལག་འགན་འཛིན།)")
+            pdf.cell(75, 10, approved_by_disp, align="C")
         pdf.set_xy(115, y + 2)
         pdf.multi_cell(
             75, 6, "བཀའ་འཁྲོལ་ཆོག་མཆན།\nའགན་འཛིན།/དྲུང་ཆེ།", align="C")
@@ -3847,7 +3883,7 @@ def generate_leave_pdf(row):
         )
         pdf.cell(
             0, 7,
-            "སྔ་ལོའི་ཐོབ་གསེང་ཡོད་ཚེ་སྔ་ལོ་ནས་ཞུ་རྒྱུ་དང་། དེ་མིན་འདི་ལོ་ནས་ཞུ་རྒྱུ།",
+            "༼སྔ་ལོའི་ཐོབ་གསེང་ཡོད་ཚེ་སྔ་ལོ་ནས་ཞུ་རྒྱུ་དང་། དེ་མིན་འདི་ལོ་ནས་ཞུ་རྒྱུ།༽",
             new_x="LMARGIN", new_y="NEXT", align="C",
         )
 
@@ -4556,7 +4592,7 @@ def login_screen():
             for _, u_r in users_df.iterrows():
                 u_nm = u_r["Name"]
                 u_rl = u_r.get("Role", "Employee")
-                u_br = u_r.get("Branch", "HQ")
+                u_br = format_branch_label(u_r.get("Branch", "HQ"))
                 dev_user_options.append((f"{u_nm} ({u_br} • {u_rl})", u_nm, u_rl, u_r.get("Email", "")))
             
             chosen_dev_user = st.selectbox(
@@ -4946,7 +4982,7 @@ def employee_dashboard(hide_title=False):
                 effects_service_year = "Yes"
                 st.warning("⚠️ Warning: By checking this box (e.g. for Education Leave), your total Service Year and milestones will be delayed by the exact number of days you take.")
 
-        department = st.text_input("Department (ལས་ཁུངས་དང་སྡེ་ཚན།)")
+        department = st.text_input("Department (རྩིས་ཞིབ་བྱ་ཡུལ་སྡེ་ཚན།)")
         u_branch = get_user_branch(st.session_state.user_name)
         is_branch_staff = (u_branch in ["SB", "NB", "DB"] and st.session_state.user_role in ["Employee", "Accounts"])
         is_coadmin_or_admin = (st.session_state.get("user_role") in ["Admin", "Co-Admin", "CoAdmin"])
@@ -6418,7 +6454,7 @@ def render_master_balance_table(key_prefix="mbt"):
             )
             balances_list.append({
                 "Name": name,
-                "Branch": branch_map.get(str(name).strip(), "HQ"),
+                "Branch": format_branch_label(branch_map.get(str(name).strip(), "HQ")),
                 "CL": bal["CL"],
                 "SL": bal["SL"],
                 "AL": bal["AL"],
@@ -7979,15 +8015,26 @@ def render_organization_calendar(fy_year_override=None, leaves_override=None, to
             st.caption(f"🔎 Calendar Branch Scope: **{scope_str}**{fy_note}")
     export_placeholder = export_col.empty()
 
-    # Interactive Event Type Filter (All, Leaves Only, Tours Only)
-    cal_event_key = "org_cal_event_filter" if not key_suffix else f"org_cal_event_filter{key_suffix}"
-    cal_event_filter = st.radio(
-        "Event Display Filter",
-        options=["All (Leaves & Tours)", "🍃 Leaves Only", "✈️ Tours Only"],
-        index=0,
-        horizontal=True,
-        key=cal_event_key,
-    )
+    # Interactive Event Type Filter & Calendar Branch Badge Language Checkboxes
+    flt_col1, flt_col2 = st.columns([2.4, 1.6])
+    with flt_col1:
+        cal_event_key = "org_cal_event_filter" if not key_suffix else f"org_cal_event_filter{key_suffix}"
+        cal_event_filter = st.radio(
+            "Event Display Filter",
+            options=["All (Leaves & Tours)", "🍃 Leaves Only", "✈️ Tours Only"],
+            index=0,
+            horizontal=True,
+            key=cal_event_key,
+        )
+    with flt_col2:
+        st.caption("🏷️ Calendar Branch Badge")
+        bchk1, bchk2 = st.columns([1, 1])
+        tib_badge_key = f"org_cal_badge_tib{key_suffix}"
+        eng_badge_key = f"org_cal_badge_eng{key_suffix}"
+        with bchk1:
+            show_badge_tib = st.checkbox("བོད་ཡིག (Tibetan)", value=True, key=tib_badge_key) if hasattr(st, "checkbox") else True
+        with bchk2:
+            show_badge_eng = st.checkbox("English (HQ/DB…)", value=False, key=eng_badge_key) if hasattr(st, "checkbox") else False
     include_leaves = cal_event_filter in ("All (Leaves & Tours)", "🍃 Leaves Only")
     include_tours = cal_event_filter in ("All (Leaves & Tours)", "✈️ Tours Only")
     
@@ -8122,15 +8169,30 @@ def render_organization_calendar(fy_year_override=None, leaves_override=None, to
         "NB": "#0f766e",
         "SB": "#b45309",
     }
+    _cal_tib_short_map = globals().get("BRANCH_SHORT_TIBETAN", {
+        "HQ": "དབུས།",
+        "DB": "བདེ་ཡན།",
+        "NB": "བལ་ཡན།",
+        "SB": "ལྷོ་ཡན།",
+    })
 
     def _cal_branch_badge(emp_name, fallback_branch="HQ"):
+        if not show_badge_tib and not show_badge_eng:
+            return ""
         b_code = normalize_branch_code(branch_map.get(str(emp_name).strip(), fallback_branch))
+        b_tib = _cal_tib_short_map.get(b_code, b_code)
+        if show_badge_tib and show_badge_eng:
+            badge_lbl = f"{b_tib} ({b_code})"
+        elif show_badge_tib:
+            badge_lbl = b_tib
+        else:
+            badge_lbl = b_code
         b_bg = _cal_branch_badge_colors.get(b_code, "#334155")
         return (
             f'<span style="display:inline-block; background:{b_bg}; color:#fff; '
             f'font-size:0.8em; font-weight:700; padding:0 4px; border-radius:3px; '
             f'margin-right:4px; border:1px solid rgba(255,255,255,0.45); line-height:1.25;">'
-            f'{b_code}</span>'
+            f'{badge_lbl}</span>'
         )
 
     iter_requests = df_requests if (include_leaves and df_requests is not None and not df_requests.empty) else pd.DataFrame()
@@ -8284,7 +8346,7 @@ def render_organization_calendar(fy_year_override=None, leaves_override=None, to
                         if start_d is None or end_d is None or start_d > month_end or end_d < month_start:
                             continue
                         dest = str(leg.get('destination', '')).strip()
-                        t_txt = f"✈️ {t_br_badge}{name} ({dest})"
+                        t_txt = f"{t_br_badge}✈️ {name} ({dest})"
                         curr_d = max(start_d, month_start)
                         loop_end = min(end_d, month_end)
                         while curr_d <= loop_end:
@@ -8299,7 +8361,7 @@ def render_organization_calendar(fy_year_override=None, leaves_override=None, to
                     if start_d is None or end_d is None or start_d > month_end or end_d < month_start:
                         continue
                     dest = str(row.get('Destination', '')).strip()
-                    t_txt = f"✈️ {t_br_badge}{name} ({dest})"
+                    t_txt = f"{t_br_badge}✈️ {name} ({dest})"
                     curr_d = max(start_d, month_start)
                     loop_end = min(end_d, month_end)
                     while curr_d <= loop_end:
@@ -8591,8 +8653,8 @@ def branch_manager_dashboard():
                     b_e = b_s + bm_per_page
                     for _, ov_row in bm_overview.iloc[b_s:b_e].iterrows():
                         oc1, oc2 = st.columns([5, 1])
-                        ov_br = bm_org_bmap.get(str(ov_row["Name"]).strip(), "HQ")
-                        oc1.write(f"**{ov_row['Name']}** ({ov_br}) - {ov_row['LeaveType']} ({ov_row['StartDate']} to {ov_row['EndDate']}) - {ov_row['Status']}")
+                        ov_br = format_branch_short_tibetan(bm_org_bmap.get(str(ov_row["Name"]).strip(), "HQ"))
+                        oc1.write(f"**{ov_row['Name']}** `{ov_br}` - {ov_row['LeaveType']} ({ov_row['StartDate']} to {ov_row['EndDate']}) - {ov_row['Status']}")
                         if oc2.button("📄 View PDF", key=f"prev_bm_org_{ov_row['ID']}"):
                             pdf_b_ov = generate_leave_pdf(ov_row)
                             open_pdf_dialog(pdf_b_ov, f"{ov_row['Name']}_{ov_row['StartDate']}_Leave.pdf")
@@ -8662,7 +8724,7 @@ def branch_manager_dashboard():
                                     act_m = df_requests[df_requests["ID"].map(_normalize_record_id) == _normalize_record_id(row["ID"])].index
                                     if not act_m.empty:
                                         df_requests.loc[act_m, "Status"] = "Approved"
-                                        df_requests.loc[act_m, "ApprovedBy"] = f"{bm_name} (Branch Manager)"
+                                        df_requests.loc[act_m, "ApprovedBy"] = f"{bm_name} (ཡན་ལག་འགན་འཛིན།)"
                                         _gsheets_retry(conn.update, worksheet="LeaveRequests", data=df_requests)
 
                                     if staff_df is not None:
@@ -9135,7 +9197,7 @@ def admin_dashboard():
                 st.error(f"🔔 You have {len(pending_requests)} leave request(s) waiting for approval!")
                 for idx, row in pending_requests.iterrows():
                     is_adm_pend_act = _is_active_sheet_row(row)
-                    adm_pend_br = branch_map_adm.get(str(row['Name']).strip(), 'HQ')
+                    adm_pend_br = format_branch_short_tibetan(branch_map_adm.get(str(row['Name']).strip(), 'HQ'))
                     with st.expander(f"{row['Name']} [{adm_pend_br}] - {row['LeaveType']} ({row['TotalDays']} days)"):
                         st.write(f"**Dates:** {row['StartDate']} to {row['EndDate']}")
                         st.write(f"**Submitted Date & Time:** `{row.get('ApplicationDate', 'N/A')}`")
@@ -9289,7 +9351,7 @@ def admin_dashboard():
             
             for idx, row in current_page_df.iterrows():
                 col1, col2 = st.columns([5, 1])
-                adm_app_br = branch_map_adm.get(str(row['Name']).strip(), 'HQ')
+                adm_app_br = format_branch_short_tibetan(branch_map_adm.get(str(row['Name']).strip(), 'HQ'))
                 col1.write(f"**{row['Name']}** `{adm_app_br}` — {row['LeaveType']}: **{row['TotalDays']} Day(s)** ({row['StartDate']} to {row['EndDate']})")
                 if col2.button("📄 Preview", key=f"prev_admin_{row['ID']}"):
                     pdf_bytes = generate_leave_pdf(row)
@@ -9343,7 +9405,7 @@ def admin_dashboard():
                 st.error(f"🔔 You have {len(pending_tours)} tour sanction request(s) waiting for approval!")
                 for idx, tr in pending_tours.iterrows():
                     is_adm_tr_act = _is_active_sheet_row(tr)
-                    adm_tr_br = branch_map_adm.get(str(tr['Name']).strip(), tr.get('Branch', 'HQ'))
+                    adm_tr_br = format_branch_short_tibetan(branch_map_adm.get(str(tr['Name']).strip(), tr.get('Branch', 'HQ')))
                     with st.expander(f"✈️ {tr['Name']} [{adm_tr_br}] — Tour to {tr['Destination']} ({tr['TotalDays']} Day(s))", expanded=True):
                         st.write(f"**Travel Dates:** {tr['DepartureDate']} to {tr['ArrivalDate']}")
                         st.write(f"**Conveyance:** {tr.get('ConveyanceMode', 'Road')}")
@@ -9458,7 +9520,7 @@ def admin_dashboard():
             st.divider()
             st.subheader("Sanctioned & Historical Tours")
             if allowed_branches_adm:
-                st.caption(f"🔎 Showing branches: **{', '.join(allowed_branches_adm)}**")
+                st.caption(f"🔎 Showing branches: **{format_branch_scope(allowed_branches_adm)}**")
             all_sanc = filter_df_by_branches(
                 adm_scoped_tours[adm_scoped_tours["Status"].isin(["Sanctioned", "Completed", "Settled"])],
                 allowed_branches_adm,
@@ -9479,7 +9541,7 @@ def admin_dashboard():
                 t_e_idx = t_s_idx + tr_per_page
                 for _, r in all_sanc.iloc[t_s_idx:t_e_idx].iterrows():
                     c_info, c_pdf = st.columns([5, 1])
-                    adm_arch_tr_br = branch_map_adm.get(str(r['Name']).strip(), r.get('Branch', 'HQ'))
+                    adm_arch_tr_br = format_branch_short_tibetan(branch_map_adm.get(str(r['Name']).strip(), r.get('Branch', 'HQ')))
                     c_info.write(f"**{r['Name']}** `{adm_arch_tr_br}` — Tour to **{r['Destination']}** ({r['DepartureDate']} to {r['ArrivalDate']}) — Status: {r['Status']}")
                     if c_pdf.button("📄 PDF", key=f"arch_tr_pdf_{r['ID']}"):
                         pdf_bytes = generate_tour_sanction_pdf(r)
@@ -9571,7 +9633,7 @@ def coadmin_dashboard():
 
                     for idx, row in current_page_df.iterrows():
                         col1, col2 = st.columns([5, 1])
-                        co_ov_br = branch_map_co.get(str(row['Name']).strip(), 'HQ')
+                        co_ov_br = format_branch_short_tibetan(branch_map_co.get(str(row['Name']).strip(), 'HQ'))
                         col1.write(f"**{row['Name']}** `{co_ov_br}` - {row['LeaveType']} ({row['StartDate']} to {row['EndDate']}) - {row['Status']}")
                         if col2.button("📄 View PDF", key=f"prev_co_{row['ID']}"):
                             pdf_bytes = generate_leave_pdf(row)
@@ -9622,7 +9684,7 @@ def coadmin_dashboard():
             else:
                 for idx, row in to_review.iterrows():
                     is_co_lv_act = _is_active_sheet_row(row)
-                    co_rev_br = branch_map_co.get(str(row['Name']).strip(), 'HQ')
+                    co_rev_br = format_branch_short_tibetan(branch_map_co.get(str(row['Name']).strip(), 'HQ'))
                     with st.expander(f"{row['Name']} [{co_rev_br}] requested {row['TotalDays']} days of {row['LeaveType']}"):
                         st.write(
                             f"**Dates:** {row['StartDate']} to {row['EndDate']}")
@@ -9689,7 +9751,7 @@ def coadmin_dashboard():
             else:
                 for idx, tr in to_support_tours.iterrows():
                     is_co_tr_act = _is_active_sheet_row(tr)
-                    co_tr_br = branch_map_co.get(str(tr['Name']).strip(), tr.get('Branch', 'HQ'))
+                    co_tr_br = format_branch_short_tibetan(branch_map_co.get(str(tr['Name']).strip(), tr.get('Branch', 'HQ')))
                     with st.expander(f"✈️ {tr['Name']} [{co_tr_br}] — Tour to {tr['Destination']} ({tr['TotalDays']} Day(s))", expanded=True):
                         st.write(f"**Travel Dates:** {tr['DepartureDate']} to {tr['ArrivalDate']}")
                         st.write(f"**Conveyance:** {tr.get('ConveyanceMode', 'Road')}")
@@ -9874,7 +9936,7 @@ def accounts_dashboard():
                     else:
                         display_status = raw_status
 
-                    acct_row_br = branch_map_acct.get(str(row['Name']).strip(), 'HQ')
+                    acct_row_br = format_branch_short_tibetan(branch_map_acct.get(str(row['Name']).strip(), 'HQ'))
                     col1.write(f"**{row['Name']}** `{acct_row_br}` - {row['LeaveType']} ({row['StartDate']} to {row['EndDate']}) - Status: {display_status}")
 
                     if col2.button(" Preview", key=f"prev_acc_all_{row['ID']}"):
@@ -9942,7 +10004,7 @@ def accounts_dashboard():
                 st.error(f"🔔 You have {len(action_required)} approved leave request(s) waiting to be punched in the register!")
                 for idx, row in action_required.iterrows():
                     is_act_req_row = _is_active_sheet_row(row)
-                    acct_act_br = branch_map_acct.get(str(row['Name']).strip(), 'HQ')
+                    acct_act_br = format_branch_short_tibetan(branch_map_acct.get(str(row['Name']).strip(), 'HQ'))
                     with st.expander(f"{row['Name']} [{acct_act_br}] took {row['TotalDays']} days of {row['LeaveType']}"):
                         st.write(f"**Dates:** {row['StartDate']} to {row['EndDate']}")
                         st.write(f"**Department:** {row.get('Department', '')}")
@@ -10003,7 +10065,7 @@ def accounts_dashboard():
                 for idx, r in to_punch.iterrows():
                     is_acct_tr_act = _is_active_sheet_row(r)
                     c1, c2, c3 = st.columns([4, 1.5, 1.5])
-                    acct_tr_br = branch_map_acct.get(str(r['Name']).strip(), r.get('Branch', 'HQ'))
+                    acct_tr_br = format_branch_short_tibetan(branch_map_acct.get(str(r['Name']).strip(), r.get('Branch', 'HQ')))
                     c1.write(f"**{r['Name']}** `{acct_tr_br}` — Tour to **{r['Destination']}** ({r['DepartureDate']} to {r['ArrivalDate']})")
                     if c2.button("📄 Preview", key=f"prev_tr_acc_{r['ID']}"):
                         pdf_bytes = generate_tour_sanction_pdf(r)
@@ -10046,7 +10108,7 @@ def accounts_dashboard():
             at_e = at_s + acc_tr_per_page
             for _, r in all_trs.iloc[at_s:at_e].iterrows():
                 c1, c2 = st.columns([5, 1])
-                acct_all_tr_br = branch_map_acct.get(str(r['Name']).strip(), r.get('Branch', 'HQ'))
+                acct_all_tr_br = format_branch_short_tibetan(branch_map_acct.get(str(r['Name']).strip(), r.get('Branch', 'HQ')))
                 c1.write(f"**{r['Name']}** `{acct_all_tr_br}` — Tour to **{r['Destination']}** ({r['DepartureDate']} to {r['ArrivalDate']}) — Status: {r['Status']} — Punched: {r.get('AccountsPunched', 'No')}")
                 if c2.button("📄 PDF", key=f"acc_all_tr_pdf_{r['ID']}"):
                     pdf_bytes = generate_tour_sanction_pdf(r)
@@ -10418,6 +10480,7 @@ def _replace_staff_name_in_df(df, old_name, new_name, target_cols):
     exact_replacements = {
         old_clean: new_clean,
         f"{old_clean} (Branch Manager)": f"{new_clean} (Branch Manager)",
+        f"{old_clean} (ཡན་ལག་འགན་འཛིན།)": f"{new_clean} (ཡན་ལག་འགན་འཛིན།)",
         f"Rejected by Branch Manager {old_clean}": f"Rejected by Branch Manager {new_clean}",
         f"Rejected by {old_clean}": f"Rejected by {new_clean}",
     }
@@ -11222,10 +11285,13 @@ def auditor_dashboard():
                 else:
                     fy_split_notes.append("")
             disp_l_view = disp_l.copy()
+            disp_l_view["Branch"] = disp_l_view.get("Name", pd.Series("", index=disp_l_view.index)).apply(
+                lambda nm: format_branch_label(branch_map.get(str(nm).strip(), "HQ"))
+            )
             disp_l_view["FY_Split"] = fy_split_notes
             pref_l_cols = [
                 c for c in [
-                    "ID", "Name", "Department", "LeaveType", "StartDate", "StartHalf",
+                    "ID", "Name", "Branch", "Department", "LeaveType", "StartDate", "StartHalf",
                     "EndDate", "EndHalf", "TotalDays", "FY_Split", "Status",
                     "Reason", "ApplicationDate", "ApprovedBy", "CoAdminAcknowledged", "AccountsPunched",
                 ]
@@ -11268,6 +11334,12 @@ def auditor_dashboard():
                 disp_t = disp_t[mask_t]
 
         if not disp_t.empty:
+            disp_t_view = disp_t.copy()
+            if "Branch" in disp_t_view.columns:
+                disp_t_view["Branch"] = disp_t_view.apply(
+                    lambda r: format_branch_label(branch_map.get(str(r.get("Name", "")).strip(), r.get("Branch", "HQ"))),
+                    axis=1,
+                )
             pref_t_cols = [
                 c for c in [
                     "ID", "Name", "Branch", "Destination", "DepartureDate", "ArrivalDate",
@@ -11275,9 +11347,9 @@ def auditor_dashboard():
                     "BMSupportedBy", "BranchManagerSupportedBy",
                     "SupportedBy", "ApprovedBy", "SanctionedBy", "AccountsPunched", "Purpose",
                 ]
-                if c in disp_t.columns
+                if c in disp_t_view.columns
             ]
-            st.dataframe(disp_t[pref_t_cols], use_container_width=True, hide_index=True)
+            st.dataframe(disp_t_view[pref_t_cols], use_container_width=True, hide_index=True)
 
             t_pick_labels = [
                 f"{r.get('ID', '')} — {r.get('Name', '')} -> {r.get('Destination', '')} ({r.get('DepartureDate', '')} to {r.get('ArrivalDate', '')}, {r.get('Status', '')})"
@@ -11308,7 +11380,13 @@ def auditor_dashboard():
         scoped_staff = filter_df_by_branches(staff_df, bal_branches, branch_map_b, name_col="Name")
 
         if scoped_staff is not None and not scoped_staff.empty:
-            st.dataframe(scoped_staff, use_container_width=True, hide_index=True)
+            scoped_staff_view = scoped_staff.copy()
+            if "Branch" in scoped_staff_view.columns:
+                scoped_staff_view["Branch"] = scoped_staff_view.apply(
+                    lambda r: format_branch_label(branch_map_b.get(str(r.get("Name", "")).strip(), r.get("Branch", "HQ"))),
+                    axis=1,
+                )
+            st.dataframe(scoped_staff_view, use_container_width=True, hide_index=True)
 
             # Read-Only Excel Statement Downloads
             import io
@@ -12071,7 +12149,7 @@ def main_dashboard():
                 for _, u_r in u_df_dev.iterrows():
                     u_nm = u_r["Name"]
                     u_rl = u_r.get("Role", "Employee")
-                    u_br = u_r.get("Branch", "HQ")
+                    u_br = format_branch_label(u_r.get("Branch", "HQ"))
                     user_options.append((f"{u_nm} ({u_br} • {u_rl})", u_nm, u_rl, u_r.get("Email", "")))
                 
                 curr_idx = 0
@@ -12148,7 +12226,8 @@ def main_dashboard():
     with c_sb1:
         if st.button("🔒 Lock PIN", use_container_width=True, help="Lock dashboard with 4-digit PIN"):
             _release_submission_freeze()
-            st.session_state.pop("branch_filter_state", None)
+            for _bfk in [k for k in list(st.session_state.keys()) if str(k).startswith(("branch_filter_state", "org_cal_branch_filter_state", "sys_settings_branch_filter_state", "bf_chk_", "bf_cal_chk_", "bf_sys_chk_"))]:
+                st.session_state.pop(_bfk, None)
             st.session_state.pop("_is_owner_dev_session", None)
             st.session_state["_ignore_auth_token_cookie"] = True
             st.session_state.pending_cookie_delete = True
@@ -12157,7 +12236,8 @@ def main_dashboard():
     with c_sb2:
         if st.button("🚪 Sign Out", use_container_width=True, help="Forget this browser & sign out completely"):
             _release_submission_freeze()
-            st.session_state.pop("branch_filter_state", None)
+            for _bfk in [k for k in list(st.session_state.keys()) if str(k).startswith(("branch_filter_state", "org_cal_branch_filter_state", "sys_settings_branch_filter_state", "bf_chk_", "bf_cal_chk_", "bf_sys_chk_"))]:
+                st.session_state.pop(_bfk, None)
             st.session_state.pop("_is_owner_dev_session", None)
             st.session_state["_ignore_remembered_cookies"] = True
             st.session_state["_ignore_auth_token_cookie"] = True
