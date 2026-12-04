@@ -3863,7 +3863,7 @@ def generate_leave_pdf(row):
             pdf.cell(75, 10, supported_by, align="C")
         pdf.set_xy(20, y + 2)
         pdf.multi_cell(
-            75, 6, "བཀའ་འཁྲོལ་བརྒྱབ་གཉེར།\n(འབྲེལ་ཡོད་ཟུང་དྲུང་།)", align="C")
+            75, 6, "བཀའ་འཁྲོལ་རྒྱབ་གཉེར།\n(འབྲེལ་ཡོད་ཟུང་དྲུང་/དྲུང་འཕར།)", align="C")
 
         pdf.set_xy(115, y - 8)
         approved_by = str(row.get('ApprovedBy', '')).strip()
@@ -3928,9 +3928,9 @@ def generate_tour_sanction_pdf(row):
 
         pdf.set_font("Monlam", "", 12)
 
-        # Line 2: Indented ཆེད་ཞུ། གུས་(མིང་།) [Name] (matching official CTA placement)
+        # Line 2: Indented ཆེད་ཞུ། གུས་[Name] (matching official CTA placement, no (མིང་།) and no gap after གུས་)
         pdf.set_x(100)
-        pdf.cell(0, 8.5, f"ཆེད་ཞུ། གུས་(མིང་།) {applicant_name}", new_x="LMARGIN", new_y="NEXT", align="L")
+        pdf.cell(0, 8.5, f"ཆེད་ཞུ། གུས་{applicant_name.strip()}", new_x="LMARGIN", new_y="NEXT", align="L")
 
         # Line 3: Main petition sentence
         pdf.cell(0, 8.5, "གཤམ་གསལ་ལྟར་གཞུང་དོན་ཕྱོགས་བསྐྱོད་བྱ་འཐུས་བཀའ་འཁྲོལ་གནང་སྐྱོང་ཡོང་བ་ཞུ།", new_x="LMARGIN", new_y="NEXT", align="L")
@@ -3986,7 +3986,7 @@ def generate_tour_sanction_pdf(row):
 
         # 4-Column Auto-Wrapping Table
         with pdf.table(
-            col_widths=(75, 45, 35, 35),
+            col_widths=(68, 43, 35, 44),
             text_align=("CENTER", "CENTER", "CENTER", "CENTER"),
             headings_style=headings_style,
             line_height=7,
@@ -3994,7 +3994,7 @@ def generate_tour_sanction_pdf(row):
         ) as table:
             # Header Row
             h_row = table.row()
-            for h in ['ལས་དོན་འགྲེལ་བརྗོད།', 'ས་གནས།', 'ཐོན་ཚེས།', 'འབྱོར་ཚེས།']:
+            for h in ['ལས་དོན་འགྲེལ་བརྗོད།', 'ས་གནས།', 'ཐོན་ཚེས།', 'འབྱོར་ཚེས།/ཕྱིར་འཁོར་ཚེས།']:
                 h_row.cell(h)
 
             if travel_legs and len(travel_legs) > 0:
@@ -4005,14 +4005,14 @@ def generate_tour_sanction_pdf(row):
                     l_arr = to_tibetan_numeral(str(leg.get('arrival_date', '')))
 
                     r = table.row()
-                    r.cell(format_tibetan_for_cell(l_purp, 69))
-                    r.cell(format_tibetan_for_cell(l_dest, 40))
+                    r.cell(format_tibetan_for_cell(l_purp, 62))
+                    r.cell(format_tibetan_for_cell(l_dest, 38))
                     r.cell(l_dep)
                     r.cell(l_arr)
             else:
                 r = table.row()
-                r.cell(format_tibetan_for_cell(purpose, 69))
-                r.cell(format_tibetan_for_cell(destination, 40))
+                r.cell(format_tibetan_for_cell(purpose, 62))
+                r.cell(format_tibetan_for_cell(destination, 38))
                 r.cell(dep_date)
                 r.cell(arr_date)
 
@@ -4049,7 +4049,7 @@ def generate_tour_sanction_pdf(row):
                     pdf.set_xy(20, y - 7)
                     pdf.cell(65, 6, supp_by, align="C")
             pdf.set_xy(20, y + 2)
-            pdf.multi_cell(65, 6, "སྡེ་ཚན་ཟུང་དྲུང་གི་རྒྱབ་གཉེར།", align="C")
+            pdf.multi_cell(65, 6, "འབྲེལ་ཡོད་ཟུང་དྲུང་/དྲུང་འཕར་གྱི་རྒྱབ་གཉེར།", align="C")
 
             # Top-Right: User name (Applicant)
             pdf.set_xy(125, y - 7)
@@ -4108,7 +4108,7 @@ def generate_tour_sanction_pdf(row):
                 pdf.set_xy(20, y - 7)
                 pdf.cell(65, 6, supp_by, align="C")
             pdf.set_xy(20, y + 2)
-            pdf.multi_cell(65, 6, "འབྲེལ་ཡོད་ཟུང་དྲུང་གྱི་རྒྱབ་གཉེར།", align="C")
+            pdf.multi_cell(65, 6, "འབྲེལ་ཡོད་ཟུང་དྲུང་/དྲུང་འཕར་གྱི་རྒྱབ་གཉེར།", align="C")
 
             # Staff / Applicant (Right): ALWAYS display applicant signature
             pdf.set_xy(125, y - 7)
@@ -4564,6 +4564,7 @@ def render_dev_quick_role_buttons(users_df, key_prefix, group_by_branch=True, co
                     st.session_state.user_name = u_name
                     st.session_state.user_role = rl
                     st.session_state.user_email = u_email
+                    st.session_state.pop("sidebar_dev_switch_user", None)
                     st.rerun()
 
 
@@ -5007,7 +5008,7 @@ def employee_dashboard(hide_title=False):
                 else:
                     co_opts = ["--- Select Co-Admin for Support ---"] + [c for c in co_admins if c != st.session_state.user_name]
                     selected_coadmin = st.selectbox(
-                        "Select Co-Admin for Support (རྒྱབ་གཉེར་གནང་མཁན་སྡེ་ཚན་འགན་འཛིན།) *",
+                        "Select Co-Admin for Support (འབྲེལ་ཡོད་ཟུང་དྲུང་/དྲུང་འཕར་གྱི་རྒྱབ་གཉེར།) *",
                         co_opts,
                         key="leave_apply_coadmin"
                     )
@@ -5186,7 +5187,7 @@ def employee_dashboard(hide_title=False):
                 elif not department.strip():
                     _fail_leave_submit("Department cannot be blank.")
                 elif not is_branch_staff and not is_coadmin_or_admin and (selected_coadmin.startswith("---") or selected_coadmin == "None"):
-                    _fail_leave_submit("Please select a Co-Admin for support (རྒྱབ་གཉེར་གནང་མཁན་སྡེ་ཚན་འགན་འཛིན།).")
+                    _fail_leave_submit("Please select a Co-Admin for support (འབྲེལ་ཡོད་ཟུང་དྲུང་/དྲུང་འཕར་གྱི་རྒྱབ་གཉེར།).")
                 elif not is_branch_staff and (not selected_admin or selected_admin.startswith("---")):
                     _fail_leave_submit("Please select an Admin for approval (དྲུང་ཆེ། / རྩིས་ཞིབ་སྤྱི་ཁྱབ།).")
                 elif start_date > end_date:
@@ -5586,7 +5587,7 @@ def employee_dashboard(hide_title=False):
                 with c1:
                     t_dep_i = st.date_input("ཐོན་ཚེས། (Departure Date)", value=get_cta_today(), key=f"t_dep_{i}")
                 with c2:
-                    t_arr_i = st.date_input("འབྱོར་ཚེས། (Arrival Date)", value=get_cta_today(), key=f"t_arr_{i}")
+                    t_arr_i = st.date_input("འབྱོར་ཚེས།/ཕྱིར་འཁོར་ཚེས། (Arrival / Return Date)", value=get_cta_today(), key=f"t_arr_{i}")
 
                 legs_data.append({
                     "leg_num": i + 1,
@@ -5662,7 +5663,7 @@ def employee_dashboard(hide_title=False):
                 else:
                     co_options = ["--- Select Co-Admin for Support ---"] + [c for c in co_admins if c != st.session_state.user_name]
                     t_coadmin = st.selectbox(
-                        "Select Co-Admin for Support (རྒྱབ་གཉེར་གནང་མཁན་སྡེ་ཚན་ཟུང་དྲུང་།) *", 
+                        "Select Co-Admin for Support (འབྲེལ་ཡོད་ཟུང་དྲུང་/དྲུང་འཕར་གྱི་རྒྱབ་གཉེར།) *", 
                         co_options, 
                         key="t_apply_coadmin"
                     )
@@ -12142,7 +12143,7 @@ def main_dashboard():
 
     if DEV_MODE or st.session_state.get("_is_owner_dev_session", False):
         with st.sidebar.expander("🛠️ DEV: Switch Role / User", expanded=True):
-            st.caption("⚡ Switch account instantly without logging out:")
+            st.caption(f"🟢 **Active:** `{st.session_state.user_name}` ({st.session_state.user_role})")
             u_df_dev = load_users_data()
             if u_df_dev is not None and not u_df_dev.empty:
                 user_options = []
@@ -12158,12 +12159,29 @@ def main_dashboard():
                         curr_idx = i
                         break
 
+                def _on_dev_user_select_change():
+                    chosen = st.session_state.get("sidebar_dev_switch_user")
+                    if isinstance(chosen, tuple) and len(chosen) >= 4:
+                        st.session_state.logged_in = True
+                        st.session_state.user_name = chosen[1]
+                        st.session_state.user_role = chosen[2]
+                        st.session_state.user_email = chosen[3]
+
+                if (
+                    "sidebar_dev_switch_user" in st.session_state
+                    and isinstance(st.session_state["sidebar_dev_switch_user"], tuple)
+                    and len(st.session_state["sidebar_dev_switch_user"]) >= 2
+                    and st.session_state["sidebar_dev_switch_user"][1] != st.session_state.user_name
+                ):
+                    st.session_state["sidebar_dev_switch_user"] = user_options[curr_idx]
+
                 selected_opt = st.selectbox(
                     "Switch User",
                     user_options,
                     index=curr_idx,
                     format_func=lambda x: x[0],
                     key="sidebar_dev_switch_user",
+                    on_change=_on_dev_user_select_change,
                     label_visibility="collapsed"
                 )
                 if st.button("⚡ Switch User Now", type="primary", use_container_width=True, key="btn_dev_switch_now"):
