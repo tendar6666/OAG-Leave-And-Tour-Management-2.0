@@ -5006,7 +5006,7 @@ def employee_dashboard(hide_title=False):
                     selected_coadmin = "Not-Applicable"
                     st.text_input("Co-Admin Support", value="Not-Applicable (Direct Application)", disabled=True, key="leave_coadmin_disabled")
                 else:
-                    co_opts = ["--- Select Co-Admin for Support ---"] + [c for c in co_admins if c != st.session_state.user_name]
+                    co_opts = ["--- Select Co-Admin for Support ---"] + [c for c in co_admins if c != st.session_state.user_name] + ["Not-Applicable"]
                     selected_coadmin = st.selectbox(
                         "Select Co-Admin for Support (འབྲེལ་ཡོད་ཟུང་དྲུང་/དྲུང་འཕར་གྱི་རྒྱབ་གཉེར།) *",
                         co_opts,
@@ -5375,7 +5375,7 @@ def employee_dashboard(hide_title=False):
                                             f"{row['Name']} has cancelled their pending {row['LeaveType']} request for {row['TotalDays']} day(s)."
                                         )
                                         selected_coadmin = str(row.get('SelectedCoAdmin', '')).strip()
-                                        if selected_coadmin and selected_coadmin.lower() not in ['none', 'nan', '']:
+                                        if selected_coadmin and selected_coadmin.lower() not in ['none', 'nan', '', 'not-applicable']:
                                             co_top = get_user_ntfy_topic(selected_coadmin)
                                             if co_top:
                                                 send_ntfy_notification(
@@ -5481,7 +5481,9 @@ def employee_dashboard(hide_title=False):
                         st.info("❌ Cancelled")
                     else:
                         st.warning(f"⏳ Status: **{tr_status}**")
-                        if cur_tr.get('SupportedBy'):
+                        if str(cur_tr.get('SelectedCoAdmin', '')).strip() == 'Not-Applicable' or str(cur_tr.get('SupportedBy', '')).strip() == 'N/A (Direct Application)':
+                            st.caption("Co-Admin: Not-Applicable (Direct to Admin)")
+                        elif cur_tr.get('SupportedBy'):
                             st.caption(f"Endorsed by: {cur_tr['SupportedBy']}")
                         elif cur_tr.get('SelectedCoAdmin'):
                             st.caption(f"Assigned Co-Admin: {cur_tr['SelectedCoAdmin']}")
@@ -5661,7 +5663,7 @@ def employee_dashboard(hide_title=False):
                     st.text_input("Co-Admin Support", value="Not-Applicable (Direct Application)", disabled=True, key="tour_coadmin_disabled")
                     t_coadmin = "Not-Applicable"
                 else:
-                    co_options = ["--- Select Co-Admin for Support ---"] + [c for c in co_admins if c != st.session_state.user_name]
+                    co_options = ["--- Select Co-Admin for Support ---"] + [c for c in co_admins if c != st.session_state.user_name] + ["Not-Applicable"]
                     t_coadmin = st.selectbox(
                         "Select Co-Admin for Support (འབྲེལ་ཡོད་ཟུང་དྲུང་/དྲུང་འཕར་གྱི་རྒྱབ་གཉེར།) *", 
                         co_options, 
@@ -5921,7 +5923,9 @@ def employee_dashboard(hide_title=False):
                     with c1:
                         st.markdown(f"**✈️ Tour to {tr.get('Destination', '')} — {tr.get('TotalDays', 0)} Day(s)** ({tr.get('DepartureDate', '')} to {tr.get('ArrivalDate', '')})")
                         st.caption(f"Purpose: {tr.get('Purpose', '')} | Conveyance: {tr.get('ConveyanceMode', 'N/A')}")
-                        if tr.get('SupportedBy'):
+                        if str(tr.get('SelectedCoAdmin', '')).strip() == 'Not-Applicable' or str(tr.get('SupportedBy', '')).strip() == 'N/A (Direct Application)':
+                            st.caption("Co-Admin Support: ℹ️ Not-Applicable (Direct Application)")
+                        elif tr.get('SupportedBy'):
                             st.caption(f"Co-Admin Support: ✅ Endorsed by {tr['SupportedBy']}")
                         elif tr.get('SelectedCoAdmin'):
                             st.caption(f"Co-Admin Support: ⏳ Awaiting endorsement by {tr['SelectedCoAdmin']}")
@@ -9207,7 +9211,9 @@ def admin_dashboard():
                             st.warning(f"🚨 **ATTENTION:** This is an '{row['LeaveType']}' leave. The employee has checked 'EffectsServiceYear = {row.get('EffectsServiceYear')}'. Please double-check if this type of leave (e.g. Education Leave) should delay their service year before approving!")
                         co_status = "✅ Supported" if str(row.get('CoAdminAcknowledged', '')).strip().lower() == "supported" else "⏳ Pending"
                         co_admin_name = str(row.get('SelectedCoAdmin', '')).strip()
-                        if co_admin_name and co_admin_name.lower() not in ['none', 'nan', '']:
+                        if co_admin_name.lower() == "not-applicable":
+                            st.caption("**Co-Admin:** ℹ️ Not-Applicable (Direct Application)")
+                        elif co_admin_name and co_admin_name.lower() not in ['none', 'nan', '']:
                             st.caption(f"**Co-Admin ({co_admin_name}):** {co_status}")
                         else:
                             st.caption(f"**Co-Admin:** {co_status}")
@@ -9299,7 +9305,7 @@ def admin_dashboard():
                                 )
                                 # 3. Notify Selected Co-Admin
                                 selected_co = str(row.get('SelectedCoAdmin', '')).strip()
-                                if selected_co and selected_co.lower() not in ['none', 'nan', '']:
+                                if selected_co and selected_co.lower() not in ['none', 'nan', '', 'not-applicable']:
                                     co_top = get_user_ntfy_topic(selected_co)
                                     if co_top:
                                         send_ntfy_notification(
@@ -9927,7 +9933,7 @@ def accounts_dashboard():
                     co_status_raw = str(row.get('CoAdminAcknowledged', '')).strip().lower()
 
                     if raw_status == "Pending":
-                        if co_admin_name and co_admin_name.lower() not in ['none', 'nan', '']:
+                        if co_admin_name and co_admin_name.lower() not in ['none', 'nan', '', 'not-applicable']:
                             if co_status_raw == "supported":
                                 display_status = f"Supported by Co-Admin ({co_admin_name}) and Pending from Admin"
                             else:
@@ -10016,7 +10022,9 @@ def accounts_dashboard():
                         admin_status = "✅ Approved" if str(row.get('Status', '')).strip().lower() == "approved" else f"ℹ️ {row.get('Status', 'Unknown')}"
                         
                         co_admin_name = str(row.get('SelectedCoAdmin', '')).strip()
-                        if co_admin_name and co_admin_name.lower() not in ['none', 'nan', '']:
+                        if co_admin_name.lower() == "not-applicable":
+                            st.caption(f"**Admin:** {admin_status} &nbsp;|&nbsp; **Co-Admin:** ℹ️ Not-Applicable")
+                        elif co_admin_name and co_admin_name.lower() not in ['none', 'nan', '']:
                             st.caption(f"**Admin:** {admin_status} &nbsp;|&nbsp; **Co-Admin ({co_admin_name}):** {co_status}")
                         else:
                             st.caption(f"**Admin:** {admin_status} &nbsp;|&nbsp; **Co-Admin:** {co_status}")
