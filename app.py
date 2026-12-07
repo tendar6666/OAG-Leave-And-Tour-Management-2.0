@@ -4560,12 +4560,114 @@ def render_dev_quick_role_buttons(users_df, key_prefix, group_by_branch=True, co
                     key=f"{key_prefix}_{btn_key_suffix}",
                     help=f"Login as {u_name} ({br} • {rl})",
                 ):
+                    if not st.session_state.get("_auth_origin_name"):
+                        _set_auth_origin(u_name, rl, br, u_email)
                     st.session_state.logged_in = True
                     st.session_state.user_name = u_name
                     st.session_state.user_role = rl
                     st.session_state.user_email = u_email
                     st.session_state.pop("sidebar_dev_switch_user", None)
                     st.rerun()
+
+
+def _set_auth_origin(name, role, branch, email):
+    """Records the true authenticated user identity prior to any Switch User impersonation."""
+    st.session_state["_auth_origin_name"] = str(name or "").strip()
+    st.session_state["_auth_origin_role"] = str(role or "Employee").strip()
+    st.session_state["_auth_origin_branch"] = normalize_branch_code(branch)
+    st.session_state["_auth_origin_email"] = str(email or "").strip().lower()
+
+
+def _clear_auth_origin():
+    """Clears authenticated origin and user-switcher session keys on lock or sign-out."""
+    for _k in (
+        "_auth_origin_name",
+        "_auth_origin_role",
+        "_auth_origin_branch",
+        "_auth_origin_email",
+        "_is_owner_dev_session",
+        "sidebar_dev_switch_user",
+    ):
+        st.session_state.pop(_k, None)
+
+
+def get_switch_user_access(
+    origin_name,
+    origin_role,
+    origin_branch,
+    origin_email,
+    users_df,
+    dev_mode=False,
+    owner_email="tendar6666@gmail.com",
+):
+    """Determines Switch Role / User permissions and allowed target accounts from the authenticated origin."""
+    o_name = str(origin_name or "").strip()
+    o_role_low = str(origin_role or "").strip().lower()
+    o_branch = normalize_branch_code(origin_branch)
+    o_email = str(origin_email or "").strip().lower()
+    is_account_role = o_role_low in ("accounts", "accountant")
+    is_owner = bool(owner_email) and o_email == str(owner_email).strip().lower()
+
+    if dev_mode:
+        scope = "dev_all"
+        can_switch = True
+        show_quick_shortcuts = True
+        expander_title = "🛠️ DEV: Switch Role / User"
+    elif (is_account_role and o_branch == "HQ") or is_owner:
+        scope = "central_all"
+        can_switch = True
+        show_quick_shortcuts = False
+        expander_title = "🔄 Switch Role / User"
+    elif is_account_role and o_branch in ("SB", "NB", "DB"):
+        scope = "branch_employees"
+        can_switch = True
+        show_quick_shortcuts = False
+        expander_title = f"🔄 Switch User ({format_branch_short_tibetan(o_branch)})"
+    else:
+        return {
+            "can_switch": False,
+            "scope": "none",
+            "show_quick_shortcuts": False,
+            "expander_title": "",
+            "options": [],
+            "allowed_names": set(),
+        }
+
+    options = []
+    allowed_names = set()
+    if users_df is not None and not users_df.empty and "Name" in users_df.columns:
+        for _, u_r in users_df.iterrows():
+            raw_nm = u_r.get("Name")
+            if pd.isna(raw_nm):
+                continue
+            u_nm = str(raw_nm).strip()
+            if not u_nm:
+                continue
+            raw_rl = u_r.get("Role", "Employee")
+            u_rl = "Employee" if pd.isna(raw_rl) or not str(raw_rl).strip() else str(raw_rl).strip()
+            raw_br = u_r.get("Branch", "HQ")
+            u_br_code = normalize_branch_code("HQ" if pd.isna(raw_br) else raw_br)
+            raw_em = u_r.get("Email", "")
+            u_em = "" if pd.isna(raw_em) else str(raw_em).strip().lower()
+
+            if scope == "branch_employees":
+                is_self = (u_nm == o_name)
+                is_same_branch_emp = (u_br_code == o_branch and u_rl.lower() == "employee")
+                if not (is_self or is_same_branch_emp):
+                    continue
+
+            u_br_lbl = format_branch_label(u_br_code)
+            options.append((f"{u_nm} ({u_br_lbl} • {u_rl})", u_nm, u_rl, u_em))
+            allowed_names.add(u_nm)
+
+    return {
+        "can_switch": can_switch,
+        "scope": scope,
+        "show_quick_shortcuts": show_quick_shortcuts,
+        "expander_title": expander_title,
+        "options": options,
+        "allowed_names": allowed_names,
+    }
 
 
 def login_screen():
@@ -4605,6 +4707,12 @@ def login_screen():
             )
         with c_dev2:
             if st.button("🚀 Instant Login", type="primary", use_container_width=True, key="btn_dev_instant_login"):
+                _set_auth_origin(
+                    chosen_dev_user[1],
+                    chosen_dev_user[2],
+                    get_user_branch(chosen_dev_user[1]),
+                    chosen_dev_user[3],
+                )
                 st.session_state.logged_in = True
                 st.session_state.user_name = chosen_dev_user[1]
                 st.session_state.user_role = chosen_dev_user[2]
@@ -4749,6 +4857,7 @@ def login_screen():
                 elif str(entered_pin).strip() == stored_pin:
                     st.session_state.pop("_ignore_remembered_cookies", None)
                     st.session_state.pop("_ignore_auth_token_cookie", None)
+                    _set_auth_origin(staff_name, staff_role, staff_branch, verified_email)
                     st.session_state.logged_in = True
                     st.session_state.user_name = staff_name
                     st.session_state.user_role = staff_role
@@ -4771,7 +4880,7 @@ def login_screen():
                 st.session_state.pending_cookie_delete = True
                 st.session_state.pending_full_signout = True
                 st.session_state.pop("perimeter_verified_email", None)
-                st.session_state.pop("_is_owner_dev_session", None)
+                _clear_auth_origin()
                 try:
                     cookie_manager.delete("auth_token", key="del_auth_token_switch")
                 except Exception:
@@ -12140,64 +12249,105 @@ def main_dashboard():
     st.sidebar.title(f"Welcome, {st.session_state.user_name}")
     st.sidebar.write(f"**Role:** {st.session_state.user_role}")
 
-    # DEV MODE QUICK SWITCHER (Active for DEV_MODE or exclusively for authenticated owner tendar6666@gmail.com)
+    # SWITCH ROLE / USER ACCESS CONTROL (Origin-based: Central Accounts = all users, Branch Accounts = own branch Employees only, DEV_MODE = all + shortcuts)
+    if not st.session_state.get("_auth_origin_name"):
+        _init_name = st.session_state.get("user_name", "")
+        _set_auth_origin(
+            _init_name,
+            st.session_state.get("user_role", "Employee"),
+            get_user_branch(_init_name) if _init_name else "HQ",
+            st.session_state.get("user_email", ""),
+        )
+
+    origin_name = st.session_state.get("_auth_origin_name", "")
+    origin_role = st.session_state.get("_auth_origin_role", "Employee")
+    origin_branch = st.session_state.get("_auth_origin_branch", "HQ")
+    origin_email = str(st.session_state.get("_auth_origin_email", "") or "").strip().lower()
+
     _owner_dev_email = "tendar6666@gmail.com"
     _st_user_obj = getattr(st, "user", None)
     _oauth_em = str(getattr(_st_user_obj, "email", "") or "").strip().lower() if getattr(_st_user_obj, "is_logged_in", False) else ""
     _perim_em = str(st.session_state.get("perimeter_verified_email", "") or "").strip().lower()
-    _cur_em = str(st.session_state.get("user_email", "") or "").strip().lower()
-    if _oauth_em == _owner_dev_email or _perim_em == _owner_dev_email or _cur_em == _owner_dev_email:
+    if _oauth_em == _owner_dev_email or _perim_em == _owner_dev_email or origin_email == _owner_dev_email:
         st.session_state["_is_owner_dev_session"] = True
+        effective_origin_email = _owner_dev_email
+    else:
+        st.session_state.pop("_is_owner_dev_session", None)
+        effective_origin_email = origin_email
 
-    if DEV_MODE or st.session_state.get("_is_owner_dev_session", False):
-        with st.sidebar.expander("🛠️ DEV: Switch Role / User", expanded=True):
+    _origin_is_account = str(origin_role or "").strip().lower() in ("accounts", "accountant")
+    u_df_dev = load_users_data() if (DEV_MODE or _origin_is_account or effective_origin_email == _owner_dev_email) else None
+    switch_access = get_switch_user_access(
+        origin_name=origin_name,
+        origin_role=origin_role,
+        origin_branch=origin_branch,
+        origin_email=effective_origin_email,
+        users_df=u_df_dev,
+        dev_mode=DEV_MODE,
+        owner_email=_owner_dev_email,
+    )
+
+    if switch_access["can_switch"] and switch_access["options"]:
+        user_options = switch_access["options"]
+        allowed_switch_names = switch_access["allowed_names"]
+        with st.sidebar.expander(switch_access["expander_title"], expanded=True):
             st.caption(f"🟢 **Active:** `{st.session_state.user_name}` ({st.session_state.user_role})")
-            u_df_dev = load_users_data()
-            if u_df_dev is not None and not u_df_dev.empty:
-                user_options = []
-                for _, u_r in u_df_dev.iterrows():
-                    u_nm = u_r["Name"]
-                    u_rl = u_r.get("Role", "Employee")
-                    u_br = format_branch_label(u_r.get("Branch", "HQ"))
-                    user_options.append((f"{u_nm} ({u_br} • {u_rl})", u_nm, u_rl, u_r.get("Email", "")))
-                
-                curr_idx = 0
-                for i, opt in enumerate(user_options):
-                    if opt[1] == st.session_state.user_name:
-                        curr_idx = i
-                        break
+            if switch_access["scope"] == "branch_employees":
+                st.caption(f"Scoped to {format_branch_label(origin_branch)} employees only.")
 
-                def _on_dev_user_select_change():
-                    chosen = st.session_state.get("sidebar_dev_switch_user")
-                    if isinstance(chosen, tuple) and len(chosen) >= 4:
-                        st.session_state.logged_in = True
-                        st.session_state.user_name = chosen[1]
-                        st.session_state.user_role = chosen[2]
-                        st.session_state.user_email = chosen[3]
+            curr_idx = 0
+            for i, opt in enumerate(user_options):
+                if opt[1] == st.session_state.user_name:
+                    curr_idx = i
+                    break
 
-                if (
-                    "sidebar_dev_switch_user" in st.session_state
-                    and isinstance(st.session_state["sidebar_dev_switch_user"], tuple)
-                    and len(st.session_state["sidebar_dev_switch_user"]) >= 2
-                    and st.session_state["sidebar_dev_switch_user"][1] != st.session_state.user_name
-                ):
-                    st.session_state["sidebar_dev_switch_user"] = user_options[curr_idx]
+            def _on_dev_user_select_change():
+                chosen = st.session_state.get("sidebar_dev_switch_user")
+                if isinstance(chosen, tuple) and len(chosen) >= 4 and chosen[1] in allowed_switch_names:
+                    st.session_state.logged_in = True
+                    st.session_state.user_name = chosen[1]
+                    st.session_state.user_role = chosen[2]
+                    st.session_state.user_email = chosen[3]
 
-                selected_opt = st.selectbox(
-                    "Switch User",
-                    user_options,
-                    index=curr_idx,
-                    format_func=lambda x: x[0],
-                    key="sidebar_dev_switch_user",
-                    on_change=_on_dev_user_select_change,
-                    label_visibility="collapsed"
+            existing_sel = st.session_state.get("sidebar_dev_switch_user")
+            if (
+                existing_sel is not None
+                and (
+                    not isinstance(existing_sel, tuple)
+                    or len(existing_sel) < 2
+                    or existing_sel not in user_options
+                    or existing_sel[1] != st.session_state.user_name
                 )
-                if st.button("⚡ Switch User Now", type="primary", use_container_width=True, key="btn_dev_switch_now"):
+            ):
+                st.session_state["sidebar_dev_switch_user"] = user_options[curr_idx]
+
+            selected_opt = st.selectbox(
+                "Switch User",
+                user_options,
+                index=curr_idx,
+                format_func=lambda x: x[0],
+                key="sidebar_dev_switch_user",
+                on_change=_on_dev_user_select_change,
+                label_visibility="collapsed"
+            )
+            if st.button("⚡ Switch User Now", type="primary", use_container_width=True, key="btn_dev_switch_now"):
+                if isinstance(selected_opt, tuple) and len(selected_opt) >= 4 and selected_opt[1] in allowed_switch_names:
                     st.session_state.logged_in = True
                     st.session_state.user_name = selected_opt[1]
                     st.session_state.user_role = selected_opt[2]
                     st.session_state.user_email = selected_opt[3]
                     st.rerun()
+
+            if str(st.session_state.get("user_name", "")).strip() != str(origin_name).strip():
+                if st.button("🔙 Return to My Account", use_container_width=True, key="btn_return_origin_acct"):
+                    st.session_state.logged_in = True
+                    st.session_state.user_name = origin_name
+                    st.session_state.user_role = origin_role
+                    st.session_state.user_email = origin_email
+                    st.session_state.pop("sidebar_dev_switch_user", None)
+                    st.rerun()
+
+            if switch_access["show_quick_shortcuts"] and u_df_dev is not None and not u_df_dev.empty:
                 st.caption("⚡ **Quick Role Shortcuts:**")
                 render_dev_quick_role_buttons(u_df_dev, key_prefix="sb_quick_btn", group_by_branch=False, cols_per_row=2)
     
@@ -12254,7 +12404,7 @@ def main_dashboard():
             _release_submission_freeze()
             for _bfk in [k for k in list(st.session_state.keys()) if str(k).startswith(("branch_filter_state", "org_cal_branch_filter_state", "sys_settings_branch_filter_state", "bf_chk_", "bf_cal_chk_", "bf_sys_chk_"))]:
                 st.session_state.pop(_bfk, None)
-            st.session_state.pop("_is_owner_dev_session", None)
+            _clear_auth_origin()
             st.session_state["_ignore_auth_token_cookie"] = True
             st.session_state.pending_cookie_delete = True
             st.session_state.logged_in = False
@@ -12264,7 +12414,7 @@ def main_dashboard():
             _release_submission_freeze()
             for _bfk in [k for k in list(st.session_state.keys()) if str(k).startswith(("branch_filter_state", "org_cal_branch_filter_state", "sys_settings_branch_filter_state", "bf_chk_", "bf_cal_chk_", "bf_sys_chk_"))]:
                 st.session_state.pop(_bfk, None)
-            st.session_state.pop("_is_owner_dev_session", None)
+            _clear_auth_origin()
             st.session_state["_ignore_remembered_cookies"] = True
             st.session_state["_ignore_auth_token_cookie"] = True
             st.session_state.pending_cookie_delete = True
@@ -12281,6 +12431,30 @@ def main_dashboard():
                 st.rerun()
 
     role = st.session_state.user_role
+    active_name = str(st.session_state.get("user_name", "") or "").strip()
+    if origin_name and active_name and active_name != str(origin_name).strip():
+        _safe_active_name = html.escape(active_name)
+        _safe_active_role = html.escape(str(role or "").strip())
+        _safe_origin_name = html.escape(str(origin_name).strip())
+        _safe_origin_role = html.escape(str(origin_role or "").strip())
+        _imp_col1, _imp_col2 = st.columns([4.5, 1.5])
+        with _imp_col1:
+            st.markdown(
+                f'<div style="background: #fef3c7; border: 2px solid #f59e0b; border-left: 6px solid #d97706; '
+                f'border-radius: 8px; padding: 10px 14px; color: #78350f; margin-bottom: 10px;">'
+                f'🎭 Acting on behalf of <strong>{_safe_active_name}</strong> ({_safe_active_role}) — '
+                f'Signed in as <strong>{_safe_origin_name}</strong> ({_safe_origin_role}). '
+                f'Remember to switch back when finished.</div>',
+                unsafe_allow_html=True,
+            )
+        with _imp_col2:
+            if st.button("🔙 Return to My Account", type="primary", use_container_width=True, key="btn_top_return_origin_acct"):
+                st.session_state.logged_in = True
+                st.session_state.user_name = origin_name
+                st.session_state.user_role = origin_role
+                st.session_state.user_email = origin_email
+                st.session_state.pop("sidebar_dev_switch_user", None)
+                st.rerun()
 
     render_smart_notifications(role, st.session_state.user_name)
 
@@ -12317,17 +12491,21 @@ def run_app():
                     if str(saved_pin) == stored_pin:
                         # Verify perimeter match if OAuth is active
                         saved_email = str(user_row.iloc[0].get("Email", "")).strip().lower()
+                        saved_role = str(user_row.iloc[0]["Role"]).strip()
+                        saved_branch = user_row.iloc[0].get("Branch", "HQ")
                         if is_google_oauth_configured():
                             if getattr(st.user, "is_logged_in", False) and str(st.user.email).strip().lower() == saved_email:
+                                _set_auth_origin(saved_user, saved_role, saved_branch, saved_email)
                                 st.session_state.logged_in = True
                                 st.session_state.user_name = saved_user
-                                st.session_state.user_role = str(user_row.iloc[0]["Role"]).strip()
+                                st.session_state.user_role = saved_role
                                 st.session_state.user_email = saved_email
                                 st.rerun()
                         else:
+                            _set_auth_origin(saved_user, saved_role, saved_branch, saved_email)
                             st.session_state.logged_in = True
                             st.session_state.user_name = saved_user
-                            st.session_state.user_role = str(user_row.iloc[0]["Role"]).strip()
+                            st.session_state.user_role = saved_role
                             st.session_state.user_email = saved_email
                             st.rerun()
 
