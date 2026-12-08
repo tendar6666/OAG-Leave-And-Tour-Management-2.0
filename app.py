@@ -4566,8 +4566,17 @@ def render_dev_quick_role_buttons(users_df, key_prefix, group_by_branch=True, co
                     st.session_state.user_name = u_name
                     st.session_state.user_role = rl
                     st.session_state.user_email = u_email
-                    st.session_state.pop("sidebar_dev_switch_user", None)
+                    _bump_switch_widget_ver()
                     st.rerun()
+
+
+def _bump_switch_widget_ver():
+    """Clears sidebar switch-user widget state and increments its key version to force a fresh React selectbox."""
+    for _swk in [k for k in list(st.session_state.keys()) if str(k).startswith("sidebar_dev_switch_user")]:
+        st.session_state.pop(_swk, None)
+    new_ver = int(st.session_state.get("_switch_widget_ver", 0)) + 1
+    st.session_state["_switch_widget_ver"] = new_ver
+    return new_ver
 
 
 def _set_auth_origin(name, role, branch, email):
@@ -4580,12 +4589,15 @@ def _set_auth_origin(name, role, branch, email):
 
 def _clear_auth_origin():
     """Clears authenticated origin and user-switcher session keys on lock or sign-out."""
+    for _swk in [k for k in list(st.session_state.keys()) if str(k).startswith("sidebar_dev_switch_user")]:
+        st.session_state.pop(_swk, None)
     for _k in (
         "_auth_origin_name",
         "_auth_origin_role",
         "_auth_origin_branch",
         "_auth_origin_email",
         "_is_owner_dev_session",
+        "_switch_widget_ver",
         "sidebar_dev_switch_user",
     ):
         st.session_state.pop(_k, None)
@@ -12296,37 +12308,46 @@ def main_dashboard():
                 st.caption(f"Scoped to {format_branch_label(origin_branch)} employees only.")
 
             curr_idx = 0
+            active_uname_clean = str(st.session_state.get("user_name", "") or "").strip()
             for i, opt in enumerate(user_options):
-                if opt[1] == st.session_state.user_name:
+                if str(opt[1]).strip() == active_uname_clean:
                     curr_idx = i
                     break
 
-            def _on_dev_user_select_change():
-                chosen = st.session_state.get("sidebar_dev_switch_user")
-                if isinstance(chosen, tuple) and len(chosen) >= 4 and chosen[1] in allowed_switch_names:
-                    st.session_state.logged_in = True
-                    st.session_state.user_name = chosen[1]
-                    st.session_state.user_role = chosen[2]
-                    st.session_state.user_email = chosen[3]
-
-            existing_sel = st.session_state.get("sidebar_dev_switch_user")
+            sw_ver = int(st.session_state.get("_switch_widget_ver", 0))
+            sw_key = f"sidebar_dev_switch_user_{sw_ver}"
+            existing_sel = st.session_state.get(sw_key)
             if (
                 existing_sel is not None
                 and (
                     not isinstance(existing_sel, tuple)
                     or len(existing_sel) < 2
                     or existing_sel not in user_options
-                    or existing_sel[1] != st.session_state.user_name
+                    or str(existing_sel[1]).strip() != active_uname_clean
                 )
             ):
-                st.session_state["sidebar_dev_switch_user"] = user_options[curr_idx]
+                sw_ver = _bump_switch_widget_ver()
+                sw_key = f"sidebar_dev_switch_user_{sw_ver}"
+
+            def _on_dev_user_select_change():
+                chosen = st.session_state.get(sw_key)
+                if (
+                    isinstance(chosen, tuple)
+                    and len(chosen) >= 4
+                    and chosen[1] in allowed_switch_names
+                    and str(chosen[1]).strip() != str(st.session_state.get("user_name", "") or "").strip()
+                ):
+                    st.session_state.logged_in = True
+                    st.session_state.user_name = chosen[1]
+                    st.session_state.user_role = chosen[2]
+                    st.session_state.user_email = chosen[3]
 
             selected_opt = st.selectbox(
                 "Switch User",
                 user_options,
                 index=curr_idx,
                 format_func=lambda x: x[0],
-                key="sidebar_dev_switch_user",
+                key=sw_key,
                 on_change=_on_dev_user_select_change,
                 label_visibility="collapsed"
             )
@@ -12336,6 +12357,7 @@ def main_dashboard():
                     st.session_state.user_name = selected_opt[1]
                     st.session_state.user_role = selected_opt[2]
                     st.session_state.user_email = selected_opt[3]
+                    _bump_switch_widget_ver()
                     st.rerun()
 
             if str(st.session_state.get("user_name", "")).strip() != str(origin_name).strip():
@@ -12344,7 +12366,7 @@ def main_dashboard():
                     st.session_state.user_name = origin_name
                     st.session_state.user_role = origin_role
                     st.session_state.user_email = origin_email
-                    st.session_state.pop("sidebar_dev_switch_user", None)
+                    _bump_switch_widget_ver()
                     st.rerun()
 
             if switch_access["show_quick_shortcuts"] and u_df_dev is not None and not u_df_dev.empty:
@@ -12453,7 +12475,7 @@ def main_dashboard():
                 st.session_state.user_name = origin_name
                 st.session_state.user_role = origin_role
                 st.session_state.user_email = origin_email
-                st.session_state.pop("sidebar_dev_switch_user", None)
+                _bump_switch_widget_ver()
                 st.rerun()
 
     render_smart_notifications(role, st.session_state.user_name)
