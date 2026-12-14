@@ -6604,6 +6604,279 @@ def render_master_balance_table(key_prefix="mbt"):
         st.info("No staff data found for the selected branch(es).")
 
 
+LEAVE_EXPLORER_TYPE_OPTIONS = [
+    "All",
+    "CL",
+    "SL",
+    "AL",
+    "ML",
+    "PL",
+    "UL",
+    "Other",
+    "Reversals (Return-/Rev-)",
+]
+
+LEAVE_EXPLORER_STATUS_OPTIONS = [
+    "All",
+    "Approved",
+    "Pending",
+    "Cancelled",
+    "Rejected",
+]
+
+
+def filter_leave_explorer_records(
+    leaves_df,
+    allowed_branches,
+    branch_map,
+    employee_filter="All Employees",
+    leave_type_filter="All",
+    status_filter="All",
+    date_from=None,
+    date_to=None,
+):
+    """Filters a LeaveRequests DataFrame by branch scope, employee, leave type, status, and optional overlapping date range."""
+    if leaves_df is None or leaves_df.empty:
+        return pd.DataFrame(columns=leaves_df.columns) if leaves_df is not None else pd.DataFrame()
+
+    df = filter_df_by_branches(leaves_df, allowed_branches, branch_map, name_col="Name")
+    if df is None or df.empty:
+        return df.iloc[0:0].copy() if df is not None else pd.DataFrame()
+
+    df = df.copy()
+
+    emp_clean = str(employee_filter or "All Employees").strip()
+    if emp_clean and emp_clean != "All Employees" and "Name" in df.columns:
+        df = df[df["Name"].astype(str).str.strip() == emp_clean]
+
+    lt_clean = str(leave_type_filter or "All").strip()
+    if lt_clean and lt_clean != "All" and "LeaveType" in df.columns:
+        lt_series = df["LeaveType"].astype(str).str.strip()
+        if lt_clean == "Reversals (Return-/Rev-)":
+            lt_low = lt_series.str.lower()
+            df = df[lt_low.str.startswith("return-") | lt_low.str.startswith("rev-")]
+        else:
+            df = df[lt_series.str.lower() == lt_clean.lower()]
+
+    st_clean = str(status_filter or "All").strip()
+    if st_clean and st_clean != "All" and "Status" in df.columns:
+        df = df[df["Status"].astype(str).str.strip().str.lower() == st_clean.lower()]
+
+    if df.empty:
+        return df
+
+    if date_from is not None or date_to is not None:
+        d_from = _parse_cta_date(date_from) if date_from is not None else None
+        d_to = _parse_cta_date(date_to) if date_to is not None else None
+        if d_from is not None or d_to is not None:
+            starts = df["StartDate"].tolist() if "StartDate" in df.columns else [None] * len(df)
+            ends = df["EndDate"].tolist() if "EndDate" in df.columns else [None] * len(df)
+            keep_mask = []
+            for raw_s, raw_e in zip(starts, ends):
+                sd = _parse_cta_date(raw_s)
+                ed = _parse_cta_date(raw_e) or sd
+                if sd is None and ed is None:
+                    keep_mask.append(False)
+                    continue
+                eff_s = sd or ed
+                eff_e = ed or sd
+                ok_from = (d_from is None) or (eff_e >= d_from)
+                ok_to = (d_to is None) or (eff_s <= d_to)
+                keep_mask.append(bool(ok_from and ok_to))
+            df = df.loc[keep_mask]
+
+    if not df.empty and "StartDate" in df.columns:
+        _sort_keys = [_parse_cta_date(v) or date(1900, 1, 1) for v in df["StartDate"].tolist()]
+        df = df.assign(_lv_exp_sort_d=_sort_keys).sort_values(
+            by="_lv_exp_sort_d", ascending=False, kind="mergesort"
+        ).drop(columns=["_lv_exp_sort_d"])
+
+    return df
+
+
+def summarize_leave_explorer_df(filtered_df):
+    """Computes summary counts and day totals for the filtered Leave List Explorer."""
+    if filtered_df is None or filtered_df.empty:
+        return {"count": 0, "total_days": 0.0, "approved_days": 0.0}
+    total_days = 0.0
+    approved_days = 0.0
+    has_days = "TotalDays" in filtered_df.columns
+    has_status = "Status" in filtered_df.columns
+    days_vals = filtered_df["TotalDays"].tolist() if has_days else [0.0] * len(filtered_df)
+    status_vals = filtered_df["Status"].tolist() if has_status else [""] * len(filtered_df)
+    for d_v, s_v in zip(days_vals, status_vals):
+        num_d = _safe_num(d_v)
+        total_days += num_d
+        if str(s_v or "").strip().lower() == "approved":
+            approved_days += num_d
+    return {
+        "count": int(len(filtered_df)),
+        "total_days": round(total_days, 2),
+        "approved_days": round(approved_days, 2),
+    }
+
+
+def build_leave_explorer_excel_bytes(view_df, title_note=""):
+    """Exports the filtered leave table to a formatted Excel (.xlsx) byte buffer."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Filtered Leave List"
+    bold_font = Font(bold=True)
+
+    header_row_idx = 1
+    if title_note:
+        ws.append([str(title_note)])
+        ws.cell(row=1, column=1).font = bold_font
+        ws.append([])
+        header_row_idx = 3
+
+    cols = list(view_df.columns) if (view_df is not None and not view_df.empty) else []
+    if cols:
+        ws.append(cols)
+        for c_i in range(1, len(cols) + 1):
+            ws.cell(row=header_row_idx, column=c_i).font = bold_font
+        for _, r in view_df.iterrows():
+            ws.append(["" if pd.isna(r[c]) else r[c] for c in cols])
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def render_leave_list_explorer(leaves_df, key_prefix, fy_label=None):
+    """Renders a reusable, role-scoped Leave List Search & Filter Explorer inside a dashboard expander."""
+    allowed_branches = render_branch_filter_checkboxes(key_prefix=key_prefix)
+    branch_map = get_user_branch_map()
+    scope_text = format_branch_scope(allowed_branches)
+    fy_suffix = f" | **{fy_label}**" if fy_label else ""
+    st.caption(f"🔎 Branch Scope: **{scope_text}**{fy_suffix}")
+
+    if not allowed_branches:
+        st.info("Select at least one branch above to inspect leave records.")
+        return
+
+    allowed_set = {normalize_branch_code(b) for b in allowed_branches}
+    scoped_names = {
+        str(nm).strip()
+        for nm, br in (branch_map or {}).items()
+        if str(nm).strip() and normalize_branch_code(br) in allowed_set
+    }
+    branch_scoped_leaves = filter_df_by_branches(leaves_df, allowed_branches, branch_map, name_col="Name")
+    if branch_scoped_leaves is not None and not branch_scoped_leaves.empty and "Name" in branch_scoped_leaves.columns:
+        for raw_nm in branch_scoped_leaves["Name"].dropna().tolist():
+            nm_clean = str(raw_nm).strip()
+            if nm_clean:
+                scoped_names.add(nm_clean)
+
+    emp_options = ["All Employees"] + sorted(scoped_names)
+    emp_key = f"{key_prefix}_emp"
+    if emp_key in st.session_state and st.session_state[emp_key] not in emp_options:
+        st.session_state[emp_key] = "All Employees"
+
+    f1, f2, f3 = st.columns([1.6, 1.2, 1.1])
+    with f1:
+        sel_emp = st.selectbox("Employee", emp_options, index=0, key=emp_key)
+    with f2:
+        sel_lt = st.selectbox("Leave Type", LEAVE_EXPLORER_TYPE_OPTIONS, index=0, key=f"{key_prefix}_lt")
+    with f3:
+        sel_status = st.selectbox("Status", LEAVE_EXPLORER_STATUS_OPTIONS, index=0, key=f"{key_prefix}_st")
+
+    use_date_range = st.checkbox("📅 Filter by Date Range", value=False, key=f"{key_prefix}_use_dates")
+    d_from = None
+    d_to = None
+    if use_date_range:
+        fy_s, _, _ = get_current_financial_year_dates()
+        today_d = get_cta_today()
+        dc1, dc2 = st.columns(2)
+        with dc1:
+            d_from = st.date_input("From Date", value=fy_s, key=f"{key_prefix}_d_from")
+        with dc2:
+            d_to = st.date_input("To Date", value=today_d, key=f"{key_prefix}_d_to")
+        if d_from and d_to and d_from > d_to:
+            st.warning("⚠️ 'From Date' is after 'To Date'. Swap the dates to see matching leaves.")
+
+    filtered_df = filter_leave_explorer_records(
+        leaves_df=leaves_df,
+        allowed_branches=allowed_branches,
+        branch_map=branch_map,
+        employee_filter=sel_emp,
+        leave_type_filter=sel_lt,
+        status_filter=sel_status,
+        date_from=d_from,
+        date_to=d_to,
+    )
+    summary = summarize_leave_explorer_df(filtered_df)
+
+    m1, m2, m3 = st.columns(3)
+    m1.metric("Matching Requests", f"{summary['count']}")
+    m2.metric("Total Days (Filtered)", f"{summary['total_days']:g}")
+    m3.metric("Approved Days (Filtered)", f"{summary['approved_days']:g}")
+
+    if filtered_df is None or filtered_df.empty:
+        st.info("No leave records match the selected filters.")
+        return
+
+    view_df = filtered_df.copy()
+    view_df["Branch"] = view_df.get("Name", pd.Series("", index=view_df.index)).apply(
+        lambda nm: format_branch_label(branch_map.get(str(nm).strip(), "HQ"))
+    )
+    pref_cols = [
+        c for c in [
+            "ID", "Name", "Branch", "Department", "LeaveType",
+            "StartDate", "StartHalf", "EndDate", "EndHalf", "TotalDays",
+            "Status", "Reason", "ApplicationDate", "ApprovedBy",
+            "CoAdminAcknowledged", "AccountsPunched",
+        ]
+        if c in view_df.columns
+    ]
+    display_df = view_df[pref_cols]
+    st.dataframe(display_df, use_container_width=True, hide_index=True)
+
+    pick_labels = []
+    for _, r in filtered_df.iterrows():
+        r_nm = str(r.get("Name", "")).strip()
+        r_br = format_branch_short_tibetan(branch_map.get(r_nm, "HQ"))
+        pick_labels.append(
+            f"{r.get('ID', '')} — {r_nm} [{r_br}] — {r.get('LeaveType', '')} "
+            f"({r.get('StartDate', '')} to {r.get('EndDate', '')}, {r.get('TotalDays', '')}d, {r.get('Status', '')})"
+        )
+
+    ac1, ac2, ac3 = st.columns([3.2, 1.3, 1.5])
+    with ac1:
+        sel_idx = st.selectbox(
+            "Inspect Official Tibetan Leave PDF",
+            range(len(pick_labels)),
+            format_func=lambda i: pick_labels[i],
+            key=f"{key_prefix}_pdf_pick",
+        )
+    with ac2:
+        st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+        if st.button("📄 Preview PDF", key=f"{key_prefix}_btn_pdf", use_container_width=True):
+            chosen_row = filtered_df.iloc[sel_idx]
+            pdf_bytes = generate_leave_pdf(chosen_row)
+            if pdf_bytes:
+                open_pdf_dialog(pdf_bytes, f"{chosen_row.get('Name', 'Leave')}_{chosen_row.get('StartDate', '')}_Leave.pdf")
+    with ac3:
+        st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+        title_note = (
+            f"CTA OAG Filtered Leave List | Branches: {scope_text}"
+            f"{f' | {fy_label}' if fy_label else ''}"
+            f" | Employee: {sel_emp} | Type: {sel_lt} | Status: {sel_status}"
+        )
+        xlsx_bytes = build_leave_explorer_excel_bytes(display_df, title_note=title_note)
+        st.download_button(
+            label="⬇️ Download Excel (.xlsx)",
+            data=xlsx_bytes,
+            file_name=f"CTA_Leave_List_{get_cta_today().strftime('%Y-%m-%d')}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            key=f"{key_prefix}_btn_xlsx",
+            use_container_width=True,
+        )
+
+
 def _ensure_sys_settings_branch_state(viewer_name):
     """Initializes independent System Settings branch checkboxes (HQ, DB, NB, SB) decoupled from the Calendar filter."""
     owner_key = str(viewer_name or "").strip()
@@ -8802,6 +9075,12 @@ def branch_manager_dashboard():
                     st.info("No Pending or Approved leaves in the selected branch(es).")
             else:
                 st.info("No leave requests available.")
+        with st.expander("📋 Search & Filter Leave List", expanded=False):
+            render_leave_list_explorer(
+                bm_scoped_leaves,
+                key_prefix="bm_lv_exp",
+                fy_label=bm_fy_sel.get("label") if isinstance(bm_fy_sel, dict) else None,
+            )
         st.divider()
 
         st.subheader(f"Pending Leave Requests from {bm_branch} Staff")
@@ -9300,6 +9579,12 @@ def admin_dashboard():
 
         with st.expander("📊 Master Balance Table", expanded=False):
             render_master_balance_table(key_prefix="adm_mbt")
+        with st.expander("📋 Search & Filter Leave List", expanded=False):
+            render_leave_list_explorer(
+                adm_scoped_leaves,
+                key_prefix="adm_lv_exp",
+                fy_label=adm_fy_sel.get("label") if isinstance(adm_fy_sel, dict) else None,
+            )
         st.divider()
         staff_df = load_staff_master()
         st.subheader("Pending Approvals", anchor="pending-approvals")
@@ -9788,6 +10073,12 @@ def coadmin_dashboard():
 
         with st.expander("📊 Master Balance Table", expanded=False):
             render_master_balance_table(key_prefix="co_mbt")
+        with st.expander("📋 Search & Filter Leave List", expanded=False):
+            render_leave_list_explorer(
+                co_scoped_leaves,
+                key_prefix="co_lv_exp",
+                fy_label=co_fy_sel.get("label") if isinstance(co_fy_sel, dict) else None,
+            )
 
         st.divider()
         st.subheader("Leaves to Support", anchor="leaves-to-support")
@@ -10019,6 +10310,12 @@ def accounts_dashboard():
             )
         with st.expander("📊 Master Balance Table", expanded=False):
             render_master_balance_table(key_prefix="acct_mbt")
+        with st.expander("📋 Search & Filter Leave List", expanded=False):
+            render_leave_list_explorer(
+                acct_fy_leaves,
+                key_prefix="acct_lv_exp",
+                fy_label=acct_fy_sel.get("label") if isinstance(acct_fy_sel, dict) else None,
+            )
         st.divider()
         
         allowed_branches_acct = get_active_visible_branches()
