@@ -350,8 +350,10 @@ def normalize_branch_code(branch_val):
     return b if b in ("SB", "NB", "DB", "HQ") else "HQ"
 
 
-def get_branch_accounts_topics(branch_code):
-    """Retrieves list of NTFY topics for Accounts users in a specific branch, falling back to all Accounts."""
+def get_branch_accounts_topics(branch_code, fallback_to_all=True):
+    """Retrieves list of NTFY topics for Accounts users in a specific branch.
+    When fallback_to_all=False, strictly returns only that branch's Accounts (never leaks cross-branch).
+    """
     users = load_users_data()
     topics = []
     if users is not None and not users.empty and "Role" in users.columns:
@@ -364,7 +366,7 @@ def get_branch_accounts_topics(branch_code):
             t = str(r.get("NtfyTopic", "")).strip()
             if t and t not in ["nan", "None", ""]:
                 topics.append(t)
-    if not topics:
+    if not topics and fallback_to_all:
         topics = get_role_ntfy_topics("Accounts")
     return topics
 
@@ -5414,9 +5416,9 @@ def employee_dashboard(hide_title=False):
                                     req_title,
                                     admin_msg
                                 )
-                            # 3. Target Accountants
+                            # 3. Target ONLY the applicant's own branch Accountants (Central HQ Account gets HQ only; Branch Accounts get their own branch only)
                             send_ntfy_notification(
-                                get_role_ntfy_topics("Accounts"),
+                                get_branch_accounts_topics(u_branch, fallback_to_all=False),
                                 req_title,
                                 f"{st.session_state.user_name} {action_word} {total_days} day(s) of {leave_type}. (FYI - Pending Approval)"
                             )
@@ -9203,7 +9205,7 @@ def branch_manager_dashboard():
                                             f"Your request for {row['TotalDays']} day(s) of {row['LeaveType']} has been Approved by Branch Manager {bm_name}!"
                                         )
                                     send_ntfy_notification(
-                                        get_role_ntfy_topics("Accounts"),
+                                        get_branch_accounts_topics(bm_branch, fallback_to_all=False),
                                         "Branch Leave Approved 📋",
                                         f"Branch Manager {bm_name} approved {row['TotalDays']} day(s) of {row['LeaveType']} for {row['Name']} ({bm_branch})."
                                     )
@@ -9382,7 +9384,7 @@ def branch_manager_dashboard():
                                             _invalidate_sheet_cache("TourSanctions")
 
                                         emp_top = get_user_ntfy_topic(tr['Name'])
-                                        acct_topics = get_branch_accounts_topics(bm_branch)
+                                        acct_topics = get_branch_accounts_topics(bm_branch, fallback_to_all=False)
                                         send_ntfy_notification(
                                             acct_topics,
                                             "Tour Endorsed by Branch Manager ✈️",
@@ -9437,11 +9439,11 @@ def branch_manager_dashboard():
                                             _invalidate_sheet_cache("TourSanctions")
 
                                         emp_top = get_user_ntfy_topic(tr['Name'])
-                                        acct_topics = get_branch_accounts_topics(bm_branch)
+                                        acct_topics = get_branch_accounts_topics(bm_branch, fallback_to_all=False)
                                         send_ntfy_notification(
                                             acct_topics,
-                                            "Tour Endorsed by Branch Manager ✈️",
-                                            f"Branch Manager {bm_name} ({bm_branch}) supported Tour for {tr['Name']} to {tr['Destination']}."
+                                            "Tour Rejected by Branch Manager ❌",
+                                            f"Branch Manager {bm_name} ({bm_branch}) rejected Tour for {tr['Name']} to {tr['Destination']}."
                                         )
                                         if emp_top:
                                             send_ntfy_notification(
@@ -9703,9 +9705,10 @@ def admin_dashboard():
                                         "Leave Approved ✅",
                                         f"Your request for {row['TotalDays']} day(s) of {row['LeaveType']} has been Approved by Admin {st.session_state.user_name}!"
                                     )
-                                # 2. Notify Accountants
+                                # 2. Notify applicant's branch Accountants only (HQ -> Central Account, Branch -> that Branch Account)
+                                emp_br_notif = get_user_branch(row['Name'])
                                 send_ntfy_notification(
-                                    get_role_ntfy_topics("Accounts"),
+                                    get_branch_accounts_topics(emp_br_notif, fallback_to_all=False),
                                     "Leave Approved - Action Required 📝",
                                     f"Admin approved {row['TotalDays']} day(s) of {row['LeaveType']} for {row['Name']}. Please punch it in the register!"
                                 )
@@ -9895,9 +9898,10 @@ def admin_dashboard():
                                         "Tour Sanctioned Officially! ✈️",
                                         f"Your Tour to {tr['Destination']} ({tr['DepartureDate']} to {tr['ArrivalDate']}) has been officially Sanctioned by Admin {st.session_state.user_name}!"
                                     )
-                                # 2. Notify Accountants
+                                # 2. Notify applicant's branch Accountants only
+                                tr_br_notif = normalize_branch_code(tr.get('Branch') or get_user_branch(tr['Name']))
                                 send_ntfy_notification(
-                                    get_role_ntfy_topics("Accounts"),
+                                    get_branch_accounts_topics(tr_br_notif, fallback_to_all=False),
                                     "Tour Sanctioned — Action Required ✈️",
                                     f"Admin sanctioned Tour for {tr['Name']} to {tr['Destination']}. Please punch in Tour Register!"
                                 )
