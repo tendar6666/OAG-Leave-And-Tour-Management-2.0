@@ -6828,8 +6828,8 @@ def render_leave_list_explorer(leaves_df, key_prefix, fy_label=None):
     pref_cols = [
         c for c in [
             "ID", "Name", "Branch", "Department", "LeaveType",
-            "StartDate", "StartHalf", "EndDate", "EndHalf", "TotalDays",
-            "Status", "Reason", "ApplicationDate", "ApprovedBy",
+            "TotalDays", "Status", "StartDate", "StartHalf", "EndDate", "EndHalf",
+            "Reason", "ApplicationDate", "ApprovedBy",
             "CoAdminAcknowledged", "AccountsPunched",
         ]
         if c in view_df.columns
