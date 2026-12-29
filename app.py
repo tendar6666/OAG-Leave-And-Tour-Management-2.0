@@ -8921,7 +8921,7 @@ def render_active_leaves_banner(show_type=True):
             raw_tours = raw_tours.loc[keep_t]
     tours_df = filter_active_banner_records(raw_tours, viewer_role, viewer_branch, allowed_branches, branch_map, role_map)
 
-    active_items = []
+    active_leave_items = []
     if df is not None and not df.empty:
         for idx, row in df.iterrows():
             if str(row.get("Status", "")).strip() == "Approved":
@@ -8946,8 +8946,9 @@ def render_active_leaves_banner(show_type=True):
                     role_badge = f" ({emp_role})" if is_other_branch_leadership else ""
                     icon = "👑" if emp_role == "Admin" and is_other_branch_leadership else ("🤝" if emp_role == "Co-Admin" and is_other_branch_leadership else "👤")
                     type_str = f" **{row['LeaveType']}**" if show_type else " leave"
-                    active_items.append(f"{icon} **{emp_name}{role_badge}** is currently on{type_str} from {start} to {end} ({row['TotalDays']} days total) {half_str}")
+                    active_leave_items.append(f"{icon} **{emp_name}{role_badge}** is currently on{type_str} from {start} to {end} ({row['TotalDays']} days total) {half_str}")
 
+    active_tour_items = []
     if tours_df is not None and not tours_df.empty:
         for idx, row in tours_df.iterrows():
             if str(row.get("Status", "")).strip() in ["Sanctioned", "Completed", "Settled"]:
@@ -8963,12 +8964,21 @@ def render_active_leaves_banner(show_type=True):
                         and normalize_branch_code(branch_map.get(emp_name, "HQ")) not in {normalize_branch_code(b) for b in (allowed_branches or [])}
                     )
                     role_badge = f" ({emp_role})" if is_other_branch_leadership else ""
-                    active_items.append(f"✈️ **{emp_name}{role_badge}** is on Official Duty Tour to **{row.get('Destination', 'Station')}** from {start} to {end} ({row.get('TotalDays', 1)} day(s))")
+                    active_tour_items.append(f"✈️ **{emp_name}{role_badge}** is on Official Duty Tour to **{row.get('Destination', 'Station')}** from {start} to {end} ({row.get('TotalDays', 1)} day(s))")
 
-    if active_items:
+    if active_leave_items or active_tour_items:
         branch_scope_str = format_branch_scope(allowed_branches)
         scope_note = f"{branch_scope_str} + Admin/Co-Admin" if not is_central_branch_filter_role(viewer_role, viewer_branch) else branch_scope_str
-        st.info(f"### 📅 Today's Out of Office (Leaves & Official Tours — {scope_note})\n" + "\n".join([f"- {l}" for l in active_items]))
+        if active_leave_items:
+            st.info(
+                f"### 🍃 Today's Staff on Leave ({scope_note})\n"
+                + "\n".join([f"- {l}" for l in active_leave_items])
+            )
+        if active_tour_items:
+            st.success(
+                f"### ✈️ Today's Official Duty Tours ({scope_note})\n"
+                + "\n".join([f"- {t}" for t in active_tour_items])
+            )
 
 def branch_manager_dashboard():
     render_active_leaves_banner()
